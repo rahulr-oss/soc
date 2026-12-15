@@ -12,7 +12,11 @@ from psycopg2.extras import RealDictCursor
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
-from class_timetable import class_timetable_bp, import_class_workbook
+from class_timetable import (
+    class_timetable_bp,
+    extract_faculty_only_workbook,
+    import_class_workbook_from_path,
+)
 from services.availability_engine import search_availability
 from services.excel_importer import process_excel
 from services.room_engine import get_room_availability
@@ -264,7 +268,7 @@ def dashboard():
 
 
 # --------------------------------------------------
-# IMPORT EXCEL
+# IMPORT EXCEL (Supports 16+1 Combined Workbook)
 # --------------------------------------------------
 
 @app.route("/import", methods=["GET", "POST"])
@@ -274,28 +278,8 @@ def import_excel():
     if request.method == "POST":
 
         file = request.files.get("file")
-        import_type = request.form.get("import_type", "faculty_timetable")
 
         if file and file.filename.endswith((".xls", ".xlsx")):
-
-            if import_type == "class_timetable":
-                if not file.filename.lower().endswith(".xlsx"):
-                    flash(
-                        "Class timetable workbooks must be in .xlsx format.",
-                        "warning"
-                    )
-                    return redirect(url_for("import_excel"))
-
-                try:
-                    result = import_class_workbook(file)
-                    flash(
-                        f"Imported {len(result['sheets'])} class timetable sheet(s).",
-                        "success"
-                    )
-                    return redirect(url_for("class_timetable.index"))
-                except Exception as exc:
-                    flash(f"Class timetable import failed: {exc}", "danger")
-                    return redirect(url_for("import_excel"))
 
             os.makedirs(UPLOAD_DIR, exist_ok=True)
 
@@ -308,22 +292,65 @@ def import_excel():
                 UPLOAD_DIR,
                 safe_name
             )
+            faculty_only_path = os.path.join(
+                UPLOAD_DIR,
+                f"faculty_{safe_name}"
+            )
 
             file.save(filepath)
 
             try:
-                success, message = process_excel(
-                    filepath,
-                    get_db()
-                )
+                messages = []
+                overall_success = True
+
+                if safe_name.lower().endswith(".xlsx"):
+                    # 1. Extract and import the +1 faculty sheet (if present)
+                    faculty_sheets = extract_faculty_only_workbook(
+                        filepath,
+                        faculty_only_path
+                    )
+                    if faculty_sheets:
+                        fac_success, fac_msg = process_excel(
+                            faculty_only_path,
+                            get_db()
+                        )
+                        overall_success = overall_success and fac_success
+                        messages.append(fac_msg)
+
+                    # 2. Import all 16 class timetable sheets (if present)
+                    class_result = import_class_workbook_from_path(filepath)
+                    if class_result["sheets"]:
+                        messages.append(
+                            f"Imported {len(class_result['sheets'])} class timetable sheet(s)."
+                        )
+
+                    if not faculty_sheets and not class_result["sheets"]:
+                        overall_success = False
+                        messages.append(
+                            "No valid faculty or class timetable sheets found in workbook."
+                        )
+                else:
+                    # Legacy .xls file: run existing faculty importer directly
+                    fac_success, fac_msg = process_excel(
+                        filepath,
+                        get_db()
+                    )
+                    overall_success = fac_success
+                    messages.append(fac_msg)
+
+            except Exception as exc:
+                overall_success = False
+                messages = [f"Import failed: {exc}"]
 
             finally:
                 if os.path.exists(filepath):
                     os.remove(filepath)
+                if os.path.exists(faculty_only_path):
+                    os.remove(faculty_only_path)
 
             flash(
-                message,
-                "success" if success else "danger"
+                " ".join(messages),
+                "success" if overall_success else "danger"
             )
 
             return redirect(url_for("dashboard"))
