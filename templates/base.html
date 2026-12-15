@@ -136,7 +136,7 @@
     <nav class="navbar navbar-expand-lg navbar-dark navbar-custom sticky-top">
       <div class="container">
         <a class="navbar-brand" href="{{ url_for('home') }}">
-          <i class="fa-solid fa-calendar-days me-2"></i>CSE Timetable
+          <i class="fa-solid fa-calendar-days me-2"></i>CSE
         </a>
         <button
           class="navbar-toggler border-0"
@@ -150,33 +150,33 @@
         <div class="collapse navbar-collapse" id="navbarNav">
           <div class="navbar-nav me-auto ms-4 gap-3">
             <a
-              class="nav-link {{ 'active' if request.path in ('/', '/home', '/dashboard') }}"
+              class="nav-link {{ 'active' if request.path in ('/', '/home', '/dashboard') else '' }}"
               href="{{ url_for('home') }}"
               >Home</a
             >
             <a
-              class="nav-link {{ 'active' if request.path == '/search' }}"
+              class="nav-link {{ 'active' if request.path == '/search' else '' }}"
               href="/search"
               >Availability Search</a
             >
             <a
-              class="nav-link {{ 'active' if request.path == '/locator' }}"
+              class="nav-link {{ 'active' if request.path == '/locator' else '' }}"
               href="/locator"
               >Class Locator</a
             >
             <a
-              class="nav-link {{ 'active' if request.path == '/timetable' or request.path.startswith('/faculty/') }}"
+              class="nav-link {{ 'active' if request.path == '/timetable' or request.path.startswith('/faculty/') else '' }}"
               href="{{ url_for('timetable_search') }}"
               >TimeTable</a
             >
             <a
-              class="nav-link {{ 'active' if request.path == '/room-availability' }}"
+              class="nav-link {{ 'active' if request.path == '/room-availability' else '' }}"
               href="{{ url_for('room_availability') }}"
               >Room Availability</a
             >
             {% if show_import_module %}
             <a
-              class="nav-link {{ 'active' if request.path == '/import' }}"
+              class="nav-link {{ 'active' if request.path == '/import' else '' }}"
               href="/import"
               >Import Excel</a
             >
