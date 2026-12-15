@@ -1,43 +1,62 @@
-{% extends 'base.html' %} {% block content %}
+{% extends "base.html" %}
+
+{% block title %}{{ faculty.name }} — Weekly Timetable{% endblock %}
+
+{% block container_class %}container-fluid main-content mt-3 mt-md-4 px-2 px-sm-3 px-xl-4 pb-4 pb-md-5{% endblock %}
+
+{% block content %}
 <style>
-  .timetable-grid {
-    table-layout: fixed;
+  .ft-panel {
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    border-radius: 16px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
+  }
+
+  .ft-table-wrap {
     width: 100%;
-    min-width: 960px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+  }
+
+  .ft-table {
+    width: 100%;
     border-collapse: collapse;
+    margin-bottom: 0;
   }
 
-  .timetable-grid th:first-child,
-  .timetable-grid td:first-child {
-    width: 12%;
+  .ft-table th,
+  .ft-table td {
+    border: 1px solid #cbd5e1;
+    vertical-align: middle;
+    text-align: center;
+    padding: 8px 6px;
+  }
+
+  .ft-table thead th {
+    height: 54px;
+    font-size: 0.82rem;
     font-weight: 600;
-    background-color: #f8f9fa;
+    background-color: #1e293b;
+    color: #f8fafc;
   }
 
-  .timetable-grid th:not(:first-child),
-  .timetable-grid td:not(:first-child) {
-    width: 11%;
-  }
-
-  .timetable-grid thead th {
-    height: 56px;
-    vertical-align: middle;
-    text-align: center;
+  .ft-table tbody td {
+    height: 76px;
     font-size: 0.82rem;
-    background-color: #212529;
-    color: #ffffff;
-    padding: 8px 6px;
-  }
-
-  .timetable-grid tbody td {
-    height: 78px;
-    vertical-align: middle;
-    text-align: center;
-    font-size: 0.82rem;
-    line-height: 1.3;
-    padding: 8px 6px;
+    line-height: 1.32;
     overflow-wrap: break-word;
     word-break: break-word;
+  }
+
+  .ft-table tbody td:first-child {
+    font-weight: 700;
+    background-color: #f1f5f9;
+    color: #0f172a;
+    white-space: nowrap;
   }
 
   .slot-occupied {
@@ -56,62 +75,152 @@
     background-color: #ffffff !important;
     color: #6c757d;
   }
+
+  /* Desktop & Laptop: Expand full screen width without horizontal scrolling */
+  @media (min-width: 992px) {
+    .ft-table {
+      table-layout: fixed;
+      width: 100%;
+    }
+
+    .ft-table th:first-child,
+    .ft-table td:first-child {
+      width: 11%;
+    }
+
+    .ft-table th:not(:first-child),
+    .ft-table td:not(:first-child) {
+      width: 11.125%;
+    }
+  }
+
+  /* Tablet & Mobile: Smooth horizontal swipe with sticky Day column */
+  @media (max-width: 991.98px) {
+    .ft-table {
+      min-width: 760px;
+    }
+
+    .ft-table thead th:first-child,
+    .ft-table tbody td:first-child {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      min-width: 104px;
+      box-shadow: 2px 0 5px rgba(15, 23, 42, 0.08);
+    }
+
+    .ft-table thead th:first-child {
+      z-index: 3;
+    }
+  }
+
+  @media print {
+    body {
+      background: #ffffff !important;
+    }
+
+    nav,
+    .navbar,
+    .no-print {
+      display: none !important;
+    }
+
+    .main-content {
+      margin: 0 !important;
+      padding: 0 !important;
+      max-width: 100% !important;
+    }
+
+    .ft-panel {
+      box-shadow: none !important;
+      border: none !important;
+      padding: 0 !important;
+      background: #ffffff !important;
+    }
+
+    .ft-table-wrap {
+      overflow: visible !important;
+      border: none !important;
+    }
+
+    .ft-table {
+      min-width: 100% !important;
+      table-layout: fixed !important;
+    }
+
+    .ft-table th,
+    .ft-table td {
+      font-size: 10.5px !important;
+      padding: 4px !important;
+      position: static !important;
+      box-shadow: none !important;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+  }
 </style>
 
-<div
-  class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3"
->
-  <div>
-    <h2 class="mb-1">Faculty Weekly Timetable</h2>
-    <p class="text-muted mb-0">
-      <strong>{{ faculty.name }}</strong> &mdash; Emp ID: {{ faculty.id }}
-    </p>
+<div class="ft-panel p-3 p-md-4">
+  <div
+    class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3"
+  >
+    <div>
+      <h2 class="h4 fw-bold mb-1">Faculty Weekly Timetable</h2>
+      <p class="text-muted mb-0">
+        <strong>{{ faculty.name }}</strong> — Emp ID: {{ faculty.id }}
+      </p>
+    </div>
+
+    <!-- Context-aware Back Button -->
+    <div class="no-print">
+      {% if request.args.get('src') == 'timetable' %}
+      <a
+        href="{{ url_for('timetable_search') }}"
+        class="btn btn-outline-secondary btn-sm"
+      >
+        ← Back to TimeTable Search
+      </a>
+      {% else %}
+      <a
+        href="{{ url_for('search') }}"
+        class="btn btn-outline-secondary btn-sm"
+      >
+        ← Back to Availability Search
+      </a>
+      {% endif %}
+    </div>
   </div>
 
-  <!-- Context-aware Back Button -->
-  {% if request.args.get('src') == 'timetable' %}
-  <a
-    href="{{ url_for('timetable_search') }}"
-    class="btn btn-outline-secondary btn-sm"
-  >
-    &larr; Back to TimeTable Search
-  </a>
-  {% else %}
-  <a href="{{ url_for('search') }}" class="btn btn-outline-secondary btn-sm">
-    &larr; Back to Availability Search
-  </a>
-  {% endif %}
-</div>
+  <div class="ft-table-wrap">
+    <table class="table table-bordered ft-table mb-0">
+      <thead>
+        <tr>
+          <th>Day / Time</th>
+          {% for p, timing in period_timings.items() %}
+          <th>{{ timing }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
 
-<div class="table-responsive shadow-sm rounded">
-  <table class="table table-bordered timetable-grid mb-0">
-    <thead>
-      <tr>
-        <th>Day / Time</th>
-        {% for p, timing in period_timings.items() %}
-        <th>{{ timing }}</th>
+      <tbody>
+        {% for day in days %}
+        <tr>
+          <td>{{ day }}</td>
+
+          {% for p in period_timings.keys() %}
+          {% set slot = schedule[day][p] %}
+          {% if slot == 'Lunch' %}
+          <td class="slot-lunch">Lunch</td>
+          {% elif slot == 'Free' %}
+          <td class="slot-free">Free</td>
+          {% else %}
+          <td class="slot-occupied">{{ slot }}</td>
+          {% endif %}
+          {% endfor %}
+        </tr>
         {% endfor %}
-      </tr>
-    </thead>
-
-    <tbody>
-      {% for day in days %}
-      <tr>
-        <td>{{ day }}</td>
-
-        {% for p in period_timings.keys() %} {% set slot = schedule[day][p] %}
-        {% if slot == 'Lunch' %}
-        <td class="slot-lunch">Lunch</td>
-
-        {% elif slot == 'Free' %}
-        <td class="slot-free">Free</td>
-
-        {% else %}
-        <td class="slot-occupied">{{ slot }}</td>
-        {% endif %} {% endfor %}
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+      </tbody>
+    </table>
+  </div>
 </div>
 {% endblock %}
