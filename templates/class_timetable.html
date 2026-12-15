@@ -7,10 +7,8 @@
 {% block content %}
 <style>
   .glass-panel {
-    background: rgba(255, 255, 255, 0.9);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(255, 255, 255, 0.75);
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.8);
     border-radius: 16px;
     box-shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
   }
@@ -64,15 +62,8 @@
     color: #0f172a;
     font-weight: 600;
     text-align: center;
-    cursor: pointer;
     overflow-wrap: break-word;
     word-break: break-word;
-    transition: background-color 0.15s ease;
-  }
-
-  .ct-slot-theory:hover,
-  .ct-slot-theory.is-selected {
-    background-color: #eff6ff;
   }
 
   .ct-slot-lab {
@@ -80,15 +71,8 @@
     color: #0369a1;
     font-weight: 700;
     text-align: center;
-    cursor: pointer;
     overflow-wrap: break-word;
     word-break: break-word;
-    transition: background-color 0.15s ease;
-  }
-
-  .ct-slot-lab:hover,
-  .ct-slot-lab.is-selected {
-    background-color: #bae6fd;
   }
 
   .ct-slot-break {
@@ -171,15 +155,6 @@
     padding: 1px 6px;
     border-radius: 999px;
     margin-left: 4px;
-  }
-
-  .hover-inspector {
-    min-height: 42px;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
-    padding: 0.5rem 0.85rem;
-    font-size: 0.85rem;
   }
 
   /* Desktop & Laptop: Fit full screen width without horizontal scrolling */
@@ -343,12 +318,6 @@
         </div>
       </div>
 
-      <!-- Hover / Tap Faculty Bar -->
-      <div id="hoverFacultyBar" class="hover-inspector mb-3 no-print">
-        <i class="fa-solid fa-circle-info text-primary me-1"></i>
-        <span class="text-muted">Hover or tap any subject or lab cell below to preview its assigned faculty.</span>
-      </div>
-
       <div class="ct-table-wrap">
         <table class="ct-table ct-timetable-grid">
           <thead id="timetableHead"></thead>
@@ -388,14 +357,11 @@
     const emptyPanel = document.getElementById("emptyStatePanel");
     const contentPanel = document.getElementById("timetableContentPanel");
     const activeHeading = document.getElementById("activeSheetHeading");
-    const hoverBar = document.getElementById("hoverFacultyBar");
     const timetableHead = document.getElementById("timetableHead");
     const timetableBody = document.getElementById("timetableBody");
     const facultyHead = document.getElementById("facultyHead");
     const facultyBody = document.getElementById("facultyBody");
     const printBtn = document.getElementById("printTimetableBtn");
-
-    let currentSheetData = null;
 
     function showStatus(type, message) {
       statusAlert.className = "alert mt-3 mb-0 no-print alert-" + type;
@@ -448,62 +414,6 @@
       }
     }
 
-    function findFacultyForSubject(baseSubject) {
-      if (!currentSheetData || !baseSubject) return [];
-      const needle = baseSubject.trim().toLowerCase();
-      const results = [];
-
-      (currentSheetData.rooms || []).forEach(function (roomObj) {
-        const facMap = roomObj.faculty || {};
-        Object.keys(facMap).forEach(function (subjKey) {
-          if (subjKey.trim().toLowerCase() === needle) {
-            const names = facMap[subjKey].map(function (f) {
-              const idPart = f.id ? f.id + "-" : "";
-              const dayPart = f.day ? " (" + f.day + ")" : "";
-              return idPart + f.name + dayPart;
-            });
-            results.push(roomObj.room + ": " + names.join(" / "));
-          }
-        });
-      });
-
-      return results;
-    }
-
-    function updateHoverPreview(subject, baseSubject, clickedTd) {
-      if (clickedTd) {
-        timetableBody.querySelectorAll(".is-selected").forEach(function (el) {
-          el.classList.remove("is-selected");
-        });
-        clickedTd.classList.add("is-selected");
-      }
-
-      if (!subject) {
-        hoverBar.innerHTML =
-          '<i class="fa-solid fa-circle-info text-primary me-1"></i>' +
-          '<span class="text-muted">Hover or tap any subject or lab cell below to preview its assigned faculty.</span>';
-        return;
-      }
-
-      const matches = findFacultyForSubject(baseSubject || subject);
-      hoverBar.innerHTML = "";
-
-      const titleSpan = document.createElement("strong");
-      titleSpan.className = "text-dark me-2";
-      titleSpan.textContent = subject + ":";
-      hoverBar.appendChild(titleSpan);
-
-      const detailSpan = document.createElement("span");
-      if (matches.length > 0) {
-        detailSpan.className = "text-secondary";
-        detailSpan.textContent = matches.join("   |   ");
-      } else {
-        detailSpan.className = "text-muted fst-italic";
-        detailSpan.textContent = "No room/faculty mapping listed in Section 2.";
-      }
-      hoverBar.appendChild(detailSpan);
-    }
-
     function renderTimetableGrid(data) {
       timetableHead.innerHTML = "";
       timetableBody.innerHTML = "";
@@ -548,21 +458,9 @@
           } else if (slot.is_lab) {
             td.className = "ct-slot-lab";
             td.textContent = subj;
-            td.addEventListener("mouseenter", function () {
-              updateHoverPreview(subj, slot.base_subject, null);
-            });
-            td.addEventListener("click", function () {
-              updateHoverPreview(subj, slot.base_subject, td);
-            });
           } else {
             td.className = "ct-slot-theory";
             td.textContent = subj;
-            td.addEventListener("mouseenter", function () {
-              updateHoverPreview(subj, slot.base_subject, null);
-            });
-            td.addEventListener("click", function () {
-              updateHoverPreview(subj, slot.base_subject, td);
-            });
           }
 
           tr.appendChild(td);
@@ -683,11 +581,9 @@
           return;
         }
 
-        currentSheetData = data;
         activeHeading.textContent = "Class Timetable — " + data.sheet_name;
         renderTimetableGrid(data);
         renderSubjectsAndFaculty(data);
-        updateHoverPreview("", "", null);
 
         emptyPanel.classList.add("d-none");
         contentPanel.classList.remove("d-none");
