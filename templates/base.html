@@ -53,12 +53,14 @@
 
       /* Keep tables and cards crisp on the pastel gradient */
       .table {
+        width: 100%;
         background-color: rgba(255, 255, 255, 0.95);
         color: var(--text-main);
         margin-bottom: 0;
       }
 
       .table-responsive {
+        width: 100%;
         background-color: rgba(255, 255, 255, 0.95);
         border-radius: 12px;
         box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
@@ -164,7 +166,7 @@
   <body>
     <!-- Navbar -->
     <nav class="navbar navbar-expand-lg navbar-dark navbar-custom sticky-top">
-      <div class="container">
+      <div class="container-fluid px-2 px-sm-3 px-xl-4">
         <a class="navbar-brand" href="{{ url_for('home') }}">
           <i class="fa-solid fa-calendar-days me-2"></i>CSE
         </a>
@@ -245,7 +247,7 @@
     <!-- Flash Messages -->
     {% with messages = get_flashed_messages(with_categories=true) %} {% if
     messages %}
-    <div class="container mt-3 mt-md-4">
+    <div class="container-fluid px-2 px-sm-3 px-xl-4 mt-3 mt-md-4">
       {% for category, message in messages %}
       <div
         class="alert alert-{{ 'info' if category == 'message' else category }} animate-fade-up"
@@ -258,7 +260,7 @@
 
     <!-- Main Content -->
     <div
-      class="{% block container_class %}container main-content mt-3 mt-md-5 pt-2 pt-md-3 pb-4 pb-md-5{% endblock %}"
+      class="{% block container_class %}container-fluid main-content mt-3 mt-md-4 px-2 px-sm-3 px-xl-4 pb-4 pb-md-5{% endblock %}"
     >
       {% block content %}{% endblock %}
     </div>
