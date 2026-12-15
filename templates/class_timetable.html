@@ -2,27 +2,39 @@
 
 {% block title %}Class Timetable | SOC Timetable Coordinator{% endblock %}
 
+{% block container_class %}container-fluid main-content mt-3 mt-md-4 px-2 px-sm-3 px-xl-4 pb-4 pb-md-5{% endblock %}
+
 {% block content %}
 <style>
   .glass-panel {
-    background: rgba(255, 255, 255, 0.88);
+    background: rgba(255, 255, 255, 0.9);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(255, 255, 255, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.75);
     border-radius: 16px;
     box-shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
+  }
+
+  .ct-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
   }
 
   .ct-table {
     border-collapse: collapse;
     width: 100%;
-    font-size: 0.875rem;
+    margin-bottom: 0;
+    font-size: 0.85rem;
   }
 
   .ct-table th,
   .ct-table td {
     border: 1px solid #cbd5e1;
-    padding: 0.6rem 0.65rem;
+    padding: 0.55rem 0.45rem;
     vertical-align: middle;
   }
 
@@ -31,7 +43,12 @@
     color: #f8fafc;
     font-weight: 600;
     text-align: center;
-    white-space: nowrap;
+    line-height: 1.25;
+  }
+
+  .ct-period-line {
+    display: block;
+    font-size: 0.78rem;
   }
 
   .ct-day-cell {
@@ -39,7 +56,6 @@
     font-weight: 700;
     color: #0f172a;
     text-align: center;
-    min-width: 72px;
     white-space: nowrap;
   }
 
@@ -49,10 +65,13 @@
     font-weight: 600;
     text-align: center;
     cursor: pointer;
+    overflow-wrap: break-word;
+    word-break: break-word;
     transition: background-color 0.15s ease;
   }
 
-  .ct-slot-theory:hover {
+  .ct-slot-theory:hover,
+  .ct-slot-theory.is-selected {
     background-color: #eff6ff;
   }
 
@@ -62,10 +81,13 @@
     font-weight: 700;
     text-align: center;
     cursor: pointer;
+    overflow-wrap: break-word;
+    word-break: break-word;
     transition: background-color 0.15s ease;
   }
 
-  .ct-slot-lab:hover {
+  .ct-slot-lab:hover,
+  .ct-slot-lab.is-selected {
     background-color: #bae6fd;
   }
 
@@ -73,7 +95,7 @@
     background-color: #e2e8f0;
     color: #475569;
     font-weight: 700;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.03em;
     text-align: center;
   }
 
@@ -96,22 +118,26 @@
     font-weight: 700;
     color: #1e293b;
     text-align: center;
-    min-width: 120px;
-    white-space: nowrap;
+    overflow-wrap: break-word;
+    word-break: break-word;
   }
 
   .ct-faculty-primary {
     background-color: #ffffff;
     color: #0f172a;
-    min-width: 195px;
     vertical-align: top;
+    font-size: 0.81rem;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .ct-faculty-secondary {
     background-color: #fef9c3;
     color: #713f12;
-    min-width: 195px;
     vertical-align: top;
+    font-size: 0.81rem;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .faculty-line {
@@ -127,7 +153,7 @@
 
   .faculty-id-badge {
     display: inline-block;
-    font-size: 0.75rem;
+    font-size: 0.72rem;
     font-weight: 700;
     background: #e2e8f0;
     color: #334155;
@@ -138,7 +164,7 @@
 
   .faculty-day-badge {
     display: inline-block;
-    font-size: 0.74rem;
+    font-size: 0.72rem;
     font-weight: 600;
     background: #dbeafe;
     color: #1d4ed8;
@@ -148,12 +174,69 @@
   }
 
   .hover-inspector {
-    min-height: 44px;
+    min-height: 42px;
     background: #f8fafc;
     border: 1px solid #e2e8f0;
     border-radius: 10px;
-    padding: 0.55rem 0.9rem;
-    font-size: 0.875rem;
+    padding: 0.5rem 0.85rem;
+    font-size: 0.85rem;
+  }
+
+  /* Desktop & Laptop: Fit full screen width without horizontal scrolling */
+  @media (min-width: 992px) {
+    .ct-timetable-grid,
+    .ct-faculty-grid {
+      table-layout: fixed;
+      width: 100%;
+    }
+
+    .ct-timetable-grid thead th:first-child,
+    .ct-timetable-grid tbody td.ct-day-cell {
+      width: 82px;
+    }
+
+    .ct-faculty-grid thead th:first-child,
+    .ct-faculty-grid tbody td.ct-room-cell {
+      width: 112px;
+    }
+  }
+
+  /* Tablet & Mobile: Smooth horizontal scroll with sticky Day / Room column */
+  @media (max-width: 991.98px) {
+    .ct-timetable-grid {
+      min-width: 760px;
+    }
+
+    .ct-faculty-grid {
+      min-width: 780px;
+    }
+
+    .ct-timetable-grid thead th:first-child,
+    .ct-timetable-grid tbody td.ct-day-cell,
+    .ct-faculty-grid thead th:first-child,
+    .ct-faculty-grid tbody td.ct-room-cell {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      min-width: 86px;
+      box-shadow: 2px 0 5px rgba(15, 23, 42, 0.08);
+    }
+
+    .ct-timetable-grid thead th:first-child,
+    .ct-faculty-grid thead th:first-child {
+      z-index: 3;
+    }
+  }
+
+  @media (max-width: 575.98px) {
+    .ct-controls-bar {
+      width: 100%;
+    }
+
+    .ct-controls-bar .form-select {
+      flex: 1 1 auto;
+      min-width: 0 !important;
+    }
   }
 
   @media print {
@@ -167,21 +250,37 @@
       display: none !important;
     }
 
+    .main-content {
+      margin: 0 !important;
+      padding: 0 !important;
+      max-width: 100% !important;
+    }
+
     .glass-panel {
       box-shadow: none !important;
       border: none !important;
       padding: 0 !important;
+      margin-bottom: 1rem !important;
       background: #ffffff !important;
     }
 
-    .table-responsive {
+    .ct-table-wrap {
       overflow: visible !important;
+      border: none !important;
+    }
+
+    .ct-timetable-grid,
+    .ct-faculty-grid {
+      min-width: 100% !important;
+      table-layout: fixed !important;
     }
 
     .ct-table th,
     .ct-table td {
-      font-size: 11px !important;
-      padding: 4px 5px !important;
+      font-size: 10.5px !important;
+      padding: 4px 4px !important;
+      position: static !important;
+      box-shadow: none !important;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
@@ -190,11 +289,11 @@
 
 <div
   id="classTimetableRoot"
-  class="container-fluid py-4 px-3 px-md-4"
+  class="w-100"
   data-config="{{ page_config | tojson | forceescape }}"
 >
   <!-- Top Controls Card -->
-  <div class="glass-panel p-3 p-md-4 mb-4">
+  <div class="glass-panel p-3 p-md-4 mb-3 mb-md-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
       <div>
         <h2 class="h4 fw-bold text-slate-900 mb-1">
@@ -205,7 +304,7 @@
         </p>
       </div>
 
-      <div class="d-flex flex-wrap align-items-center gap-2 no-print">
+      <div class="d-flex flex-wrap align-items-center gap-2 ct-controls-bar no-print">
         <label for="sheetSelect" class="fw-semibold small text-secondary mb-0">Class / Section:</label>
         <select id="sheetSelect" class="form-select form-select-sm" style="min-width: 210px;">
           <option value="">No class timetables available</option>
@@ -233,7 +332,7 @@
   <!-- Rendered Class Timetable & Subject/Faculty Matrix -->
   <div id="timetableContentPanel" class="d-none">
     <!-- Section 1: Weekly Grid -->
-    <div class="glass-panel p-3 p-md-4 mb-4">
+    <div class="glass-panel p-3 p-md-4 mb-3 mb-md-4">
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h3 id="activeSheetHeading" class="h5 fw-bold mb-0">Class Timetable</h3>
         <div class="d-flex flex-wrap gap-2 small no-print">
@@ -244,14 +343,14 @@
         </div>
       </div>
 
-      <!-- Hover Faculty Bar for Timetable & Lab Cells -->
+      <!-- Hover / Tap Faculty Bar -->
       <div id="hoverFacultyBar" class="hover-inspector mb-3 no-print">
         <i class="fa-solid fa-circle-info text-primary me-1"></i>
-        <span class="text-muted">Hover over any subject or lab cell below to preview its assigned faculty.</span>
+        <span class="text-muted">Hover or tap any subject or lab cell below to preview its assigned faculty.</span>
       </div>
 
-      <div class="table-responsive">
-        <table class="ct-table">
+      <div class="ct-table-wrap">
+        <table class="ct-table ct-timetable-grid">
           <thead id="timetableHead"></thead>
           <tbody id="timetableBody"></tbody>
         </table>
@@ -262,14 +361,14 @@
     <div class="glass-panel p-3 p-md-4">
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h3 class="h5 fw-bold mb-0">Subjects & Assigned Faculty</h3>
-        <div class="d-flex align-items-center gap-2 small">
+        <div class="d-flex flex-wrap align-items-center gap-2 small">
           <span class="badge border text-dark" style="background:#ffffff;">Row 1: Primary Faculty</span>
           <span class="badge border text-dark" style="background:#fef9c3;">Row 2: Secondary Faculty</span>
         </div>
       </div>
 
-      <div class="table-responsive">
-        <table class="ct-table">
+      <div class="ct-table-wrap">
+        <table class="ct-table ct-faculty-grid">
           <thead id="facultyHead"></thead>
           <tbody id="facultyBody"></tbody>
         </table>
@@ -331,6 +430,24 @@
       loadSheet(target);
     }
 
+    function formatPeriodHeader(th, periodText) {
+      const parts = String(periodText || "").split(/\s*-\s*/);
+      if (parts.length === 2 && parts[0] && parts[1]) {
+        const startSpan = document.createElement("span");
+        startSpan.className = "ct-period-line";
+        startSpan.textContent = parts[0].trim() + " -";
+
+        const endSpan = document.createElement("span");
+        endSpan.className = "ct-period-line";
+        endSpan.textContent = parts[1].trim();
+
+        th.appendChild(startSpan);
+        th.appendChild(endSpan);
+      } else {
+        th.textContent = periodText;
+      }
+    }
+
     function findFacultyForSubject(baseSubject) {
       if (!currentSheetData || !baseSubject) return [];
       const needle = baseSubject.trim().toLowerCase();
@@ -353,11 +470,18 @@
       return results;
     }
 
-    function updateHoverPreview(subject, baseSubject) {
+    function updateHoverPreview(subject, baseSubject, clickedTd) {
+      if (clickedTd) {
+        timetableBody.querySelectorAll(".is-selected").forEach(function (el) {
+          el.classList.remove("is-selected");
+        });
+        clickedTd.classList.add("is-selected");
+      }
+
       if (!subject) {
         hoverBar.innerHTML =
           '<i class="fa-solid fa-circle-info text-primary me-1"></i>' +
-          '<span class="text-muted">Hover over any subject or lab cell below to preview its assigned faculty.</span>';
+          '<span class="text-muted">Hover or tap any subject or lab cell below to preview its assigned faculty.</span>';
         return;
       }
 
@@ -391,7 +515,7 @@
 
       (data.periods || []).forEach(function (periodText) {
         const th = document.createElement("th");
-        th.textContent = periodText;
+        formatPeriodHeader(th, periodText);
         headRow.appendChild(th);
       });
       timetableHead.appendChild(headRow);
@@ -425,13 +549,19 @@
             td.className = "ct-slot-lab";
             td.textContent = subj;
             td.addEventListener("mouseenter", function () {
-              updateHoverPreview(subj, slot.base_subject);
+              updateHoverPreview(subj, slot.base_subject, null);
+            });
+            td.addEventListener("click", function () {
+              updateHoverPreview(subj, slot.base_subject, td);
             });
           } else {
             td.className = "ct-slot-theory";
             td.textContent = subj;
             td.addEventListener("mouseenter", function () {
-              updateHoverPreview(subj, slot.base_subject);
+              updateHoverPreview(subj, slot.base_subject, null);
+            });
+            td.addEventListener("click", function () {
+              updateHoverPreview(subj, slot.base_subject, td);
             });
           }
 
@@ -557,7 +687,7 @@
         activeHeading.textContent = "Class Timetable — " + data.sheet_name;
         renderTimetableGrid(data);
         renderSubjectsAndFaculty(data);
-        updateHoverPreview("", "");
+        updateHoverPreview("", "", null);
 
         emptyPanel.classList.add("d-none");
         contentPanel.classList.remove("d-none");
