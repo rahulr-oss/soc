@@ -12,10 +12,10 @@ from psycopg2.extras import RealDictCursor
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
+from class_timetable import class_timetable_bp, import_class_workbook
 from services.availability_engine import search_availability
 from services.excel_importer import process_excel
 from services.room_engine import get_room_availability
-
 
 # Load .env.local first, then .env / Render environment variables
 load_dotenv(".env.local")
@@ -274,8 +274,28 @@ def import_excel():
     if request.method == "POST":
 
         file = request.files.get("file")
+        import_type = request.form.get("import_type", "faculty_timetable")
 
         if file and file.filename.endswith((".xls", ".xlsx")):
+
+            if import_type == "class_timetable":
+                if not file.filename.lower().endswith(".xlsx"):
+                    flash(
+                        "Class timetable workbooks must be in .xlsx format.",
+                        "warning"
+                    )
+                    return redirect(url_for("import_excel"))
+
+                try:
+                    result = import_class_workbook(file)
+                    flash(
+                        f"Imported {len(result['sheets'])} class timetable sheet(s).",
+                        "success"
+                    )
+                    return redirect(url_for("class_timetable.index"))
+                except Exception as exc:
+                    flash(f"Class timetable import failed: {exc}", "danger")
+                    return redirect(url_for("import_excel"))
 
             os.makedirs(UPLOAD_DIR, exist_ok=True)
 
@@ -616,6 +636,13 @@ def room_availability():
         req_period=period_num,
         room_data=room_data
     )
+
+
+# --------------------------------------------------
+# BLUEPRINTS
+# --------------------------------------------------
+
+app.register_blueprint(class_timetable_bp)
 
 
 # --------------------------------------------------
