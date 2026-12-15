@@ -3,13 +3,9 @@ import re
 import openpyxl
 import psycopg2
 from psycopg2.extras import Json, RealDictCursor
-from werkzeug.utils import secure_filename
-from flask import Blueprint, jsonify, render_template, request, session, url_for
+from flask import Blueprint, jsonify, render_template, url_for
 
 class_timetable_bp = Blueprint("class_timetable", __name__)
-
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
-ALLOWED_EXTENSIONS = {"xlsx"}
 
 SUBJECT_LTP_RE = re.compile(r"^(.*?)\s*\((\d+)\s*-\s*(\d+)\s*-\s*(\d+)\)$")
 FACULTY_DAY_RE = re.compile(r"\(([A-Za-z]+)\)\s*$")
@@ -37,14 +33,6 @@ def _ensure_table(conn):
             """
         )
     conn.commit()
-
-
-def _is_coordinator() -> bool:
-    return session.get("coordinator_logged_in") is True
-
-
-def _allowed_file(filename: str) -> bool:
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
 
 
 def _clean_text(value) -> str:
@@ -373,24 +361,10 @@ def save_parsed_sheets(valid_sheets: list):
         conn.close()
 
 
-def import_class_workbook(file_storage) -> dict:
-    parsed_result = parse_workbook(file_storage.stream)
-    valid_sheets = parsed_result["valid_sheets"]
-    if not valid_sheets:
-        raise ValueError("No valid class timetable sheets were found in the uploaded workbook.")
-
-    save_parsed_sheets(valid_sheets)
-    return {
-        "sheets": [s["sheet_name"] for s in valid_sheets],
-        "warnings": parsed_result["warnings"],
-        "skipped_non_class": parsed_result["skipped_non_class"],
-    }
-
-
 def import_class_workbook_from_path(filepath: str) -> dict:
     """
-    Parses and saves class timetable sheets from a saved `.xlsx` path if any exist.
-    Returns empty `sheets` list when the workbook contains only faculty data.
+    Called by the coordinator `/import` route to parse and store all class
+    timetable sheets from the uploaded `.xlsx` workbook.
     """
     parsed_result = parse_workbook(filepath)
     valid_sheets = parsed_result["valid_sheets"]
@@ -442,56 +416,14 @@ def index():
 
     page_config = {
         "sheets": sheets,
-        "isCoordinator": _is_coordinator(),
-        "uploadUrl": url_for("class_timetable.upload_workbook"),
         "dataUrlTemplate": url_for("class_timetable.get_sheet_data", sheet_name="__SHEET__"),
         "dbError": db_error,
     }
     return render_template(
         "class_timetable.html",
         sheets=sheets,
-        is_coordinator=_is_coordinator(),
         page_config=page_config,
     )
-
-
-@class_timetable_bp.route("/class-timetable/upload", methods=["POST"])
-def upload_workbook():
-    if not _is_coordinator():
-        return jsonify({"error": "Coordinator login is required to upload workbooks."}), 403
-
-    if "file" not in request.files:
-        return jsonify({"error": "No file part found in the request."}), 400
-
-    uploaded = request.files["file"]
-    filename = secure_filename(uploaded.filename or "")
-    if not filename:
-        return jsonify({"error": "Please select an .xlsx workbook to upload."}), 400
-
-    if not _allowed_file(filename):
-        return jsonify({"error": "Invalid file type. Only .xlsx Excel workbooks are accepted."}), 400
-
-    uploaded.stream.seek(0, os.SEEK_END)
-    file_size = uploaded.stream.tell()
-    uploaded.stream.seek(0)
-    if file_size == 0:
-        return jsonify({"error": "The uploaded Excel file is empty."}), 400
-    if file_size > MAX_UPLOAD_BYTES:
-        return jsonify({"error": "File exceeds the 10 MB upload limit."}), 400
-
-    try:
-        result = import_class_workbook(uploaded)
-        return jsonify(
-            {
-                "message": f"Successfully imported {len(result['sheets'])} class timetable sheet(s).",
-                "sheets": result["sheets"],
-                "warnings": result["warnings"],
-            }
-        )
-    except ValueError as val_err:
-        return jsonify({"error": str(val_err)}), 400
-    except Exception as exc:
-        return jsonify({"error": f"Failed to parse or store workbook: {exc}"}), 500
 
 
 @class_timetable_bp.route("/class-timetable/data/<path:sheet_name>", methods=["GET"])

@@ -208,7 +208,7 @@
       <div class="d-flex flex-wrap align-items-center gap-2 no-print">
         <label for="sheetSelect" class="fw-semibold small text-secondary mb-0">Class / Section:</label>
         <select id="sheetSelect" class="form-select form-select-sm" style="min-width: 210px;">
-          <option value="">No sheets uploaded yet</option>
+          <option value="">No class timetables available</option>
         </select>
 
         <button id="printTimetableBtn" type="button" class="btn btn-outline-dark btn-sm">
@@ -217,55 +217,16 @@
       </div>
     </div>
 
-    <!-- Coordinator-only Upload Form -->
-    {% if is_coordinator %}
-    <hr class="my-3 no-print" />
-    <form id="workbookUploadForm" class="row g-2 align-items-center no-print">
-      <div class="col-12 col-md-auto">
-        <span class="badge bg-dark">
-          <i class="fa-solid fa-shield-halved me-1"></i>Coordinator Upload
-        </span>
-      </div>
-      <div class="col-12 col-sm-7 col-md-5">
-        <input
-          id="workbookFileInput"
-          name="file"
-          type="file"
-          accept=".xlsx"
-          class="form-control form-control-sm"
-          required
-        />
-      </div>
-      <div class="col-12 col-sm-auto">
-        <button id="uploadSubmitBtn" type="submit" class="btn btn-primary btn-sm">
-          <i class="fa-solid fa-file-excel me-1"></i>Upload Workbook (.xlsx)
-        </button>
-      </div>
-      <div class="col-12 col-md">
-        <span class="text-muted small">
-          Parses all class sheets (A1:I7 timetable + Row 9+ subjects & faculty) into the database.
-        </span>
-      </div>
-    </form>
-    {% else %}
-    <div class="mt-2 no-print">
-      <small class="text-muted">
-        Need to update class timetables?
-        <a href="{{ url_for('login') }}" class="text-decoration-none fw-semibold">Coordinator Login</a>
-      </small>
-    </div>
-    {% endif %}
-
-    <!-- Status / Error / Warning Banner -->
+    <!-- Error / Notice Banner -->
     <div id="statusAlert" class="alert mt-3 mb-0 d-none no-print" role="alert"></div>
   </div>
 
   <!-- Empty State Placeholder -->
   <div id="emptyStatePanel" class="glass-panel p-5 text-center">
     <i class="fa-regular fa-calendar-xmark fa-2x text-secondary mb-2"></i>
-    <h5 class="fw-semibold mb-1">No Class Timetable Selected</h5>
+    <h5 class="fw-semibold mb-1">No Class Timetables Available</h5>
     <p class="text-muted small mb-0">
-      Upload a class timetable Excel workbook (.xlsx) as coordinator, or choose an available sheet from the dropdown above.
+      Class schedules have not been published yet. Please check back once the timetable is updated.
     </p>
   </div>
 
@@ -324,9 +285,6 @@
 
     const config = JSON.parse(rootEl.dataset.config || "{}");
     const sheetSelect = document.getElementById("sheetSelect");
-    const uploadForm = document.getElementById("workbookUploadForm");
-    const fileInput = document.getElementById("workbookFileInput");
-    const uploadBtn = document.getElementById("uploadSubmitBtn");
     const statusAlert = document.getElementById("statusAlert");
     const emptyPanel = document.getElementById("emptyStatePanel");
     const contentPanel = document.getElementById("timetableContentPanel");
@@ -340,25 +298,9 @@
 
     let currentSheetData = null;
 
-    function showStatus(type, message, warnings) {
+    function showStatus(type, message) {
       statusAlert.className = "alert mt-3 mb-0 no-print alert-" + type;
-      statusAlert.innerHTML = "";
-
-      const mainMsg = document.createElement("div");
-      mainMsg.className = "fw-semibold";
-      mainMsg.textContent = message;
-      statusAlert.appendChild(mainMsg);
-
-      if (Array.isArray(warnings) && warnings.length > 0) {
-        const list = document.createElement("ul");
-        list.className = "mb-0 mt-1 small";
-        warnings.forEach(function (w) {
-          const li = document.createElement("li");
-          li.textContent = w.sheet_name + ": " + w.error;
-          list.appendChild(li);
-        });
-        statusAlert.appendChild(list);
-      }
+      statusAlert.textContent = message;
     }
 
     function hideStatus() {
@@ -370,7 +312,7 @@
       if (!Array.isArray(sheets) || sheets.length === 0) {
         const opt = document.createElement("option");
         opt.value = "";
-        opt.textContent = "No sheets uploaded yet";
+        opt.textContent = "No class timetables available";
         sheetSelect.appendChild(opt);
         sheetSelect.disabled = true;
         return;
@@ -632,44 +574,6 @@
     if (printBtn) {
       printBtn.addEventListener("click", function () {
         window.print();
-      });
-    }
-
-    if (uploadForm) {
-      uploadForm.addEventListener("submit", async function (e) {
-        e.preventDefault();
-        if (!fileInput.files || fileInput.files.length === 0) {
-          showStatus("warning", "Please choose an .xlsx workbook first.");
-          return;
-        }
-
-        const formData = new FormData();
-        formData.append("file", fileInput.files[0]);
-
-        uploadBtn.disabled = true;
-        uploadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i>Parsing...';
-
-        try {
-          const resp = await fetch(config.uploadUrl, {
-            method: "POST",
-            body: formData,
-          });
-          const result = await resp.json();
-
-          if (!resp.ok) {
-            showStatus("danger", result.error || "Upload failed.", result.warnings);
-          } else {
-            const alertType = result.warnings && result.warnings.length > 0 ? "warning" : "success";
-            showStatus(alertType, result.message, result.warnings);
-            populateDropdown(result.sheets, result.sheets[0]);
-            fileInput.value = "";
-          }
-        } catch (err) {
-          showStatus("danger", "Upload failed due to a network error: " + err.message);
-        } finally {
-          uploadBtn.disabled = false;
-          uploadBtn.innerHTML = '<i class="fa-solid fa-file-excel me-1"></i>Upload Workbook (.xlsx)';
-        }
       });
     }
 
