@@ -203,6 +203,11 @@
               >TimeTable</a
             >
             <a
+              class="nav-link {{ 'active' if request.path.startswith('/class-timetable') else '' }}"
+              href="{{ url_for('class_timetable.index') }}"
+              >Class Timetable</a
+            >
+            <a
               class="nav-link {{ 'active' if request.path == '/room-availability' else '' }}"
               href="{{ url_for('room_availability') }}"
               >Room Availability</a
