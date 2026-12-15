@@ -4,7 +4,7 @@
 
 <div class="card p-3 p-md-4 mb-4">
   <form method="POST" class="row g-3 align-items-end">
-    <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+    <div class="col-12 col-sm-6 col-md-3">
       <label class="form-label fw-semibold small text-muted mb-1">
         Day of Week
       </label>
@@ -17,7 +17,8 @@
         <option value="Saturday" {{ 'selected' if req_day == 'Saturday' else '' }}>Saturday</option>
       </select>
     </div>
-    <div class="col-12 col-sm-6 col-md-5 col-lg-4">
+
+    <div class="col-12 col-sm-6 col-md-4">
       <label class="form-label fw-semibold small text-muted mb-1">
         Time Slot
       </label>
@@ -29,11 +30,26 @@
         {% endfor %}
       </select>
     </div>
-    <div class="col-12 col-md-3 col-lg-2 d-grid">
+
+    <div
+      class="{{ 'col-6' if request.method == 'POST' else 'col-12' }} col-md-2 d-grid"
+    >
       <button type="submit" class="btn btn-success">
         <i class="fa-solid fa-magnifying-glass me-1"></i> Search
       </button>
     </div>
+
+    {% if request.method == 'POST' %}
+    <div class="col-6 col-md-3">
+      <div
+        class="w-100 px-3 py-2 rounded-3 border d-flex align-items-center justify-content-center gap-2 {{ 'bg-success-subtle border-success-subtle text-success-emphasis' if results|length > 0 else 'bg-warning-subtle border-warning-subtle text-warning-emphasis' }}"
+      >
+        <i class="fa-solid fa-user-check"></i>
+        <span class="fw-bold">{{ results|length }}</span>
+        <span class="small fw-semibold">Faculty Free</span>
+      </div>
+    </div>
+    {% endif %}
   </form>
 </div>
 
