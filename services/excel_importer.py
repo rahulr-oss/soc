@@ -1,14 +1,32 @@
+import re
 import openpyxl
 from psycopg2.extras import execute_values
+
+EMAIL_SHEET_NAMES = {
+    "emails",
+    "faculty emails",
+    "email",
+    "faculty email",
+    "mail ids",
+    "faculty mail ids",
+}
 
 
 def _parse_faculty_header(raw_header):
     """Extract Emp ID and Faculty Name from 'Emp ID-Name'."""
     text = str(raw_header).strip()
-    if '-' in text:
-        emp_id, emp_name = text.split('-', 1)
+    if "-" in text:
+        emp_id, emp_name = text.split("-", 1)
         return emp_id.strip(), emp_name.strip()
     return text, text
+
+
+def _normalize_emp_id(raw_val):
+    if raw_val is None:
+        return ""
+    if isinstance(raw_val, float) and raw_val.is_integer():
+        return str(int(raw_val)).strip()
+    return str(raw_val).strip()
 
 
 def _build_merge_map(ws):
@@ -36,36 +54,110 @@ def _get_cell_value(ws, r, c, merge_map):
     return ws.cell(r, c).value
 
 
+def _find_emails_sheet(wb):
+    for sheet_name in wb.sheetnames:
+        if sheet_name.strip().lower() in EMAIL_SHEET_NAMES:
+            return wb[sheet_name]
+    return None
+
+
+def _parse_emails_sheet(ws):
+    """
+    Parse an Emails sheet with columns: Emp ID, Name of the Faculty, Mail ID.
+    Supports both explicit header rows and headerless 3-column sheets.
+    Returns dict: {emp_id: {"name": str, "email": str}}.
+    """
+    email_records = {}
+    if ws is None:
+        return email_records
+
+    id_col, name_col, mail_col = 0, 1, 2
+    header_checked = False
+
+    for row in ws.iter_rows(values_only=True):
+        if not row or all(cell is None or str(cell).strip() == "" for cell in row):
+            continue
+
+        cells = [str(c).strip() if c is not None else "" for c in row]
+
+        if not header_checked:
+            header_checked = True
+            lowered = [c.lower() for c in cells]
+            has_id_hdr = any("id" in c or "emp" in c for c in lowered)
+            has_mail_hdr = any("mail" in c for c in lowered)
+            if has_id_hdr and has_mail_hdr:
+                for idx, col_name in enumerate(lowered):
+                    if "mail" in col_name:
+                        mail_col = idx
+                    elif "name" in col_name:
+                        name_col = idx
+                    elif "id" in col_name or "emp" in col_name:
+                        id_col = idx
+                continue
+
+        emp_id = _normalize_emp_id(row[id_col] if id_col < len(row) else None)
+        emp_name = str(row[name_col]).strip() if name_col < len(row) and row[name_col] is not None else ""
+        raw_mail = str(row[mail_col]).strip().lower() if mail_col < len(row) and row[mail_col] is not None else ""
+
+        if not emp_id or not raw_mail:
+            continue
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", raw_mail):
+            continue
+
+        email_records[emp_id] = {
+            "name": emp_name,
+            "email": raw_mail,
+        }
+
+    return email_records
+
+
 def process_excel(filepath, db_conn):
     try:
         wb = openpyxl.load_workbook(filepath, data_only=True)
-        if 'Faculty Timetables' not in wb.sheetnames:
-            return False, "Import failed: Sheet 'Faculty Timetables' not found."
+        has_faculty_sheet = "Faculty Timetables" in wb.sheetnames
+        emails_ws = _find_emails_sheet(wb)
+        parsed_emails = _parse_emails_sheet(emails_ws)
 
-        ws = wb['Faculty Timetables']
+        if not has_faculty_sheet and not parsed_emails:
+            return (
+                False,
+                "Import failed: Sheet 'Faculty Timetables' or 'Emails' not found.",
+            )
+
+        # Standalone Emails-only workbook import
+        if not has_faculty_sheet and parsed_emails:
+            with db_conn.cursor() as cursor:
+                for emp_id, info in parsed_emails.items():
+                    cursor.execute(
+                        """
+                        INSERT INTO faculty (id, name, weekly_workload, email)
+                        VALUES (%s, %s, 0, %s)
+                        ON CONFLICT (id) DO UPDATE SET
+                            email = EXCLUDED.email,
+                            name = COALESCE(NULLIF(EXCLUDED.name, ''), faculty.name);
+                        """,
+                        (emp_id, info["name"] or emp_id, info["email"]),
+                    )
+            db_conn.commit()
+            return (
+                True,
+                f"Success: Imported/updated {len(parsed_emails)} faculty email record(s) into Neon PostgreSQL.",
+            )
+
+        ws = wb["Faculty Timetables"]
         merge_map = _build_merge_map(ws)
 
         day_map = {
-            'Mon': 'Monday', 'Monday': 'Monday',
-            'Tue': 'Tuesday', 'Tuesday': 'Tuesday',
-            'Wed': 'Wednesday', 'Wednesday': 'Wednesday',
-            'Thu': 'Thursday', 'Thursday': 'Thursday',
-            'Fri': 'Friday', 'Friday': 'Friday',
-            'Sat': 'Saturday', 'Saturday': 'Saturday',
+            "Mon": "Monday", "Monday": "Monday",
+            "Tue": "Tuesday", "Tuesday": "Tuesday",
+            "Wed": "Wednesday", "Wednesday": "Wednesday",
+            "Thu": "Thursday", "Thursday": "Thursday",
+            "Fri": "Friday", "Friday": "Friday",
+            "Sat": "Saturday", "Saturday": "Saturday",
         }
 
-        # Excel columns B (2) through I (9) map to Periods 1 through 8
-        # where col 5 (Period 4) is LUNCH* 12:10-01:10
-        col_to_period = {
-            2: 1,
-            3: 2,
-            4: 3,
-            5: 4,
-            6: 5,
-            7: 6,
-            8: 7,
-            9: 8,
-        }
+        col_to_period = {2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 7, 9: 8}
 
         faculty_records = {}
         timetable_records = []
@@ -85,9 +177,7 @@ def process_excel(filepath, db_conn):
                 else ""
             )
 
-            # Faculty block: row_idx (Emp ID-Name), row_idx+1 ('Day /Period'),
-            # row_idx+2 .. row_idx+7 (Mon..Sat), followed by 1 blank row
-            if 'day' in next_cell_a.lower():
+            if "day" in next_cell_a.lower():
                 emp_id, emp_name = _parse_faculty_header(cell_a)
                 if emp_id:
                     faculty_records[emp_id] = emp_name
@@ -120,14 +210,12 @@ def process_excel(filepath, db_conn):
                         if val_str == "" or val_str.upper() == "LUNCH":
                             continue
 
-                        # Determine all columns covered by this cell (1 for single, 2+ for merged)
                         if (r_pos, col_idx) in merge_map:
                             _, min_c, _, max_c, _ = merge_map[(r_pos, col_idx)]
                             covered_cols = list(range(min_c, max_c + 1))
                         else:
                             covered_cols = [col_idx]
 
-                        # Mark every spanned period as occupied (so 2 merged cols = 2 classes)
                         for c_item in covered_cols:
                             processed_in_row.add(c_item)
                             if c_item in col_to_period:
@@ -136,43 +224,59 @@ def process_excel(filepath, db_conn):
                                     (emp_id, norm_day, period_num, val_str, True)
                                 )
 
-                # 8 rows for faculty block + 1 blank separator row = 9 rows
                 row_idx += 9
             else:
                 row_idx += 1
 
-        faculty_rows = []
-        for fid, fname in faculty_records.items():
-            workload = sum(
-                1 for rec in timetable_records if rec[0] == fid and rec[4] is True
-            )
-            faculty_rows.append((fid, fname, workload))
-
         with db_conn.cursor() as cursor:
-            cursor.execute('DELETE FROM timetable;')
-            cursor.execute('DELETE FROM faculty;')
+            # Preserve previously stored emails if the current workbook lacks an Emails sheet
+            cursor.execute(
+                "SELECT id, email FROM faculty WHERE email IS NOT NULL AND TRIM(email) <> '';"
+            )
+            existing_emails = {row["id"]: row["email"] for row in cursor.fetchall()}
+
+            merged_emails = dict(existing_emails)
+            for emp_id, info in parsed_emails.items():
+                merged_emails[emp_id] = info["email"]
+                if emp_id not in faculty_records and info["name"]:
+                    faculty_records[emp_id] = info["name"]
+
+            faculty_rows = []
+            for fid, fname in faculty_records.items():
+                workload = sum(
+                    1 for rec in timetable_records if rec[0] == fid and rec[4] is True
+                )
+                faculty_rows.append((fid, fname, workload, merged_emails.get(fid)))
+
+            cursor.execute("DELETE FROM timetable;")
+            cursor.execute("DELETE FROM faculty;")
 
             if faculty_rows:
                 execute_values(
                     cursor,
-                    'INSERT INTO faculty (id, name, weekly_workload) VALUES %s',
+                    "INSERT INTO faculty (id, name, weekly_workload, email) VALUES %s",
                     faculty_rows,
                 )
 
             if timetable_records:
                 execute_values(
                     cursor,
-                    '''INSERT INTO timetable
+                    """INSERT INTO timetable
                        (faculty_id, day, period, subject_details, is_occupied)
-                       VALUES %s''',
+                       VALUES %s""",
                     timetable_records,
                 )
 
         db_conn.commit()
+        email_note = (
+            f" and {len(parsed_emails)} email mapping(s)"
+            if parsed_emails
+            else ""
+        )
         return (
             True,
-            f"Success: Imported {len(faculty_records)} faculty members and "
-            f"{len(timetable_records)} class periods into Neon PostgreSQL.",
+            f"Success: Imported {len(faculty_records)} faculty members, "
+            f"{len(timetable_records)} class periods{email_note} into Neon PostgreSQL.",
         )
     except Exception as e:
         db_conn.rollback()

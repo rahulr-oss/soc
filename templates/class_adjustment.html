@@ -1,0 +1,289 @@
+{% extends 'base.html' %}
+{% block title %}Class Adjustments – CSE Timetable{% endblock %}
+{% block content %}
+<div class="animate-fade-up">
+  <div class="mb-3">
+    <h2 class="fw-bold lumina-heading mb-1">Temporary Class Adjustments</h2>
+    <p class="text-muted mb-0">
+      Request a date-specific class takeover from an available colleague. Changes apply only after Faculty-2 accepts via email and the Coordinator approves, and automatically revert once the class finishes.
+    </p>
+  </div>
+
+  <!-- Takeover Request Submission Card (No Login Required) -->
+  <div class="card p-3 p-md-4 mb-4">
+    <h4 class="h5 fw-bold lumina-heading mb-3">
+      <i class="fa-solid fa-arrow-right-arrow-left text-primary me-2"></i>
+      Request Class Takeover (Faculty-1 → Faculty-2)
+    </h4>
+
+    <form method="POST" class="row g-3 align-items-end" id="adjustmentRequestForm">
+      <div class="col-12 col-md-4">
+        <label class="form-label fw-semibold small text-muted mb-1">
+          Requesting Faculty (Faculty-1)
+        </label>
+        <select name="requester_faculty_id" id="requesterSelect" class="form-select" required>
+          <option value="">-- Select Your Name / Emp ID --</option>
+          {% for f in all_faculty %}
+          <option value="{{ f.id }}">{{ f.id }} – {{ f.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="col-12 col-sm-6 col-md-3">
+        <label class="form-label fw-semibold small text-muted mb-1">
+          Date
+        </label>
+        <input
+          type="date"
+          name="adjustment_date"
+          id="adjustmentDateInput"
+          class="form-control"
+          value="{{ default_date }}"
+          required
+        />
+      </div>
+
+      <div class="col-12 col-sm-6 col-md-5">
+        <label class="form-label fw-semibold small text-muted mb-1">
+          Time Slot / Period
+        </label>
+        <select name="period" id="periodSelect" class="form-select" required>
+          {% for p, timing in period_timings.items() %}
+          {% if p != 4 %}
+          <option value="{{ p }}">Period {{ p }} ({{ timing }})</option>
+          {% endif %}
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="col-12">
+        <div id="slotPreviewBanner" class="alert alert-secondary py-2 px-3 small mb-0 d-none"></div>
+      </div>
+
+      <div class="col-12 col-md-5">
+        <label class="form-label fw-semibold small text-muted mb-1">
+          Substitute Faculty (Faculty-2)
+        </label>
+        <select name="target_faculty_id" id="targetSelect" class="form-select" required>
+          <option value="">-- Select Substitute Faculty --</option>
+          {% for f in all_faculty %}
+          <option value="{{ f.id }}">
+            {{ f.id }} – {{ f.name }}{% if not f.email %} (No email on file){% endif %}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="col-12 col-md-5">
+        <label class="form-label fw-semibold small text-muted mb-1">
+          Reason / Note (Optional)
+        </label>
+        <input
+          type="text"
+          name="reason"
+          class="form-control"
+          placeholder="e.g., Departmental committee meeting"
+        />
+      </div>
+
+      <div class="col-12 col-md-2 d-grid">
+        <button type="submit" class="btn btn-primary">
+          <i class="fa-solid fa-paper-plane me-1"></i> Send Request
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Coordinator Approval Queue (Visible in Coordinator Login) -->
+  {% if coordinator_logged_in %}
+  <div class="card border-warning-subtle p-3 p-md-4 mb-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+      <h4 class="h5 fw-bold lumina-heading mb-0">
+        <i class="fa-solid fa-user-shield text-warning me-2"></i>
+        Coordinator Approval Queue (Accepted by Faculty-2)
+      </h4>
+      <span class="badge bg-warning text-dark">
+        {{ coordinator_queue|length }} Awaiting Approval
+      </span>
+    </div>
+
+    {% if coordinator_queue|length > 0 %}
+    <div class="table-responsive">
+      <table class="table table-striped align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Date & Slot</th>
+            <th>Faculty-1 (From)</th>
+            <th>Faculty-2 (To)</th>
+            <th>Class / Room</th>
+            <th>Accepted At</th>
+            <th class="text-end">Coordinator Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in coordinator_queue %}
+          <tr>
+            <td class="text-nowrap">
+              <div class="fw-semibold">{{ item.adjustment_date }} ({{ item.day_of_week }})</div>
+              <div class="small text-muted">Period {{ item.period }} ({{ period_timings.get(item.period) }})</div>
+            </td>
+            <td>{{ item.requester_name }} <span class="text-muted small">({{ item.requester_faculty_id }})</span></td>
+            <td class="fw-semibold">{{ item.target_name }} <span class="text-muted small">({{ item.target_faculty_id }})</span></td>
+            <td>{{ item.subject_details }}</td>
+            <td class="small text-muted text-nowrap">{{ item.faculty_responded_at }}</td>
+            <td class="text-end text-nowrap">
+              <form
+                method="POST"
+                action="{{ url_for('class_adjustment.coordinator_decide', request_uuid=item.request_uuid, decision='approve') }}"
+                class="d-inline"
+              >
+                <button type="submit" class="btn btn-sm btn-success">
+                  <i class="fa-solid fa-check me-1"></i> Approve & Apply
+                </button>
+              </form>
+              <form
+                method="POST"
+                action="{{ url_for('class_adjustment.coordinator_decide', request_uuid=item.request_uuid, decision='reject') }}"
+                class="d-inline ms-1"
+              >
+                <button type="submit" class="btn btn-sm btn-outline-danger">
+                  <i class="fa-solid fa-xmark me-1"></i> Decline
+                </button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-muted small mb-0">No Faculty-2-accepted adjustment requests are pending coordinator approval.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <!-- Active Temporary Adjustments -->
+  <div class="card p-3 p-md-4 mb-4">
+    <h4 class="h5 fw-bold lumina-heading mb-3">
+      <i class="fa-solid fa-clock text-success me-2"></i>
+      Active Temporary Timetable Adjustments
+    </h4>
+    {% if active_adjustments|length > 0 %}
+    <div class="table-responsive">
+      <table class="table table-striped align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Date & Slot</th>
+            <th>Original Faculty</th>
+            <th>Covering Faculty</th>
+            <th>Class / Room</th>
+            <th>Auto-Reverts At</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for adj in active_adjustments %}
+          <tr>
+            <td class="text-nowrap">
+              {{ adj.adjustment_date }} ({{ adj.day_of_week }}) – Period {{ adj.period }}
+            </td>
+            <td>{{ adj.original_faculty_name }} ({{ adj.original_faculty_id }})</td>
+            <td class="fw-semibold">{{ adj.faculty_name }} ({{ adj.faculty_id }})</td>
+            <td>{{ adj.subject_details }}</td>
+            <td class="text-nowrap text-muted small">{{ adj.expires_at }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-muted small mb-0">No temporary class adjustments are currently active.</p>
+    {% endif %}
+  </div>
+
+  <!-- Recent Requests Log -->
+  <div class="card p-3 p-md-4">
+    <h4 class="h5 fw-bold lumina-heading mb-3">Recent Adjustment Requests</h4>
+    {% if recent_requests|length > 0 %}
+    <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Date & Period</th>
+            <th>Faculty-1</th>
+            <th>Faculty-2</th>
+            <th>Class</th>
+            <th>Status</th>
+            <th class="text-end">Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in recent_requests %}
+          <tr>
+            <td class="text-nowrap">{{ r.adjustment_date }} – P{{ r.period }}</td>
+            <td>{{ r.requester_name }}</td>
+            <td>{{ r.target_name }}</td>
+            <td>{{ r.subject_details }}</td>
+            <td><span class="badge bg-secondary">{{ r.status }}</span></td>
+            <td class="text-end">
+              <a
+                href="{{ url_for('class_adjustment.request_status', request_uuid=r.request_uuid) }}"
+                class="btn btn-sm btn-outline-primary"
+              >
+                Status
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-muted small mb-0">No adjustment requests have been submitted yet.</p>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+  (function () {
+    const reqSel = document.getElementById("requesterSelect");
+    const dateInput = document.getElementById("adjustmentDateInput");
+    const periodSel = document.getElementById("periodSelect");
+    const banner = document.getElementById("slotPreviewBanner");
+
+    async function refreshSlotPreview() {
+      const fid = reqSel.value;
+      const d = dateInput.value;
+      const p = periodSel.value;
+      if (!fid || !d || !p) {
+        banner.classList.add("d-none");
+        return;
+      }
+      try {
+        const params = new URLSearchParams({ faculty_id: fid, date: d, period: p });
+        const resp = await fetch("/adjustments/slot-preview?" + params.toString());
+        const data = await resp.json();
+        banner.classList.remove("d-none");
+        if (!data.ok) {
+          banner.className = "alert alert-warning py-2 px-3 small mb-0";
+          banner.textContent = data.error;
+          return;
+        }
+        if (data.scheduled_class) {
+          banner.className = "alert alert-info py-2 px-3 small mb-0";
+          banner.textContent =
+            data.day_of_week + " scheduled class: " + data.scheduled_class +
+            " (" + data.eligible_targets.length + " substitute faculty free in this slot).";
+        } else {
+          banner.className = "alert alert-warning py-2 px-3 small mb-0";
+          banner.textContent =
+            "Selected faculty is free on " + data.day_of_week + " in this period; select a slot where they have a class.";
+        }
+      } catch (e) {}
+    }
+
+    [reqSel, dateInput, periodSel].forEach(function (el) {
+      if (el) el.addEventListener("change", refreshSlotPreview);
+    });
+  })();
+</script>
+{% endblock %}

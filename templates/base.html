@@ -140,6 +140,17 @@
               href="{{ url_for('room_availability') }}"
               >Room Availability</a
             >
+            <a
+              class="nav-link {{ 'active' if request.path.startswith('/adjustments') else '' }}"
+              href="{{ url_for('class_adjustment.index') }}"
+            >
+              Class Adjustments
+              {% if coordinator_logged_in and pending_coordinator_adjustments > 0 %}
+              <span class="badge rounded-pill bg-warning text-dark ms-1">
+                {{ pending_coordinator_adjustments }}
+              </span>
+              {% endif %}
+            </a>
             {% if show_import_module %}
             <a
               class="nav-link {{ 'active' if request.path == '/import' else '' }}"

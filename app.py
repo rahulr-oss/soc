@@ -12,12 +12,23 @@ from psycopg2.extras import RealDictCursor
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
+from class_adjustment import class_adjustment_bp
 from class_timetable import (
     class_timetable_bp,
     extract_faculty_only_workbook,
     import_class_workbook_from_path,
+    is_email_sheet,
 )
-from services.availability_engine import search_availability
+from services.adjustment_engine import (
+    cleanup_expired_adjustments,
+    ensure_adjustment_schema,
+    expire_stale_requests,
+    get_active_adjustments_for_faculty,
+)
+from services.availability_engine import (
+    get_slot_adjustment_notices,
+    search_availability,
+)
 from services.excel_importer import process_excel
 from services.room_engine import get_room_availability
 
@@ -75,6 +86,8 @@ PERIOD_TIMINGS = {
     8: "03:50 - 04:30",
 }
 
+app.config["PERIOD_TIMINGS"] = PERIOD_TIMINGS
+
 
 # --------------------------------------------------
 # DATABASE CONNECTION
@@ -113,9 +126,15 @@ def init_db():
             CREATE TABLE IF NOT EXISTS faculty (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
-                weekly_workload INTEGER DEFAULT 0
+                weekly_workload INTEGER DEFAULT 0,
+                email TEXT
             );
         """)
+
+        # Adds the column to a faculty table created before email existed
+        cursor.execute(
+            "ALTER TABLE faculty ADD COLUMN IF NOT EXISTS email TEXT;"
+        )
 
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS timetable (
@@ -130,6 +149,7 @@ def init_db():
         """)
 
     db.commit()
+    ensure_adjustment_schema(db)
 
 
 with app.app_context():
@@ -168,12 +188,25 @@ def require_coordinator(f):
 def inject_auth_context():
 
     logged_in = is_coordinator_logged_in()
+    pending_count = 0
+
+    if logged_in:
+        db = get_db()
+        expire_stale_requests(db)
+
+        with db.cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(*) AS cnt FROM class_adjustment_requests "
+                "WHERE status = 'FACULTY_ACCEPTED';"
+            )
+            pending_count = cursor.fetchone()["cnt"]
 
     return {
         "show_import_module": logged_in,
         "coordinator_logged_in": logged_in,
         "coordinator_user": session.get("coordinator_user", ""),
         "period_timings": PERIOD_TIMINGS,
+        "pending_coordinator_adjustments": pending_count,
     }
 
 
@@ -304,7 +337,7 @@ def import_excel():
                 overall_success = True
 
                 if safe_name.lower().endswith(".xlsx"):
-                    # 1. Extract and import strictly the 'Faculty Timetables' sheet (if present)
+                    # 1. Import 'Faculty Timetables' and/or email sheets (if present)
                     faculty_sheets = extract_faculty_only_workbook(
                         filepath,
                         faculty_only_path
@@ -325,16 +358,23 @@ def import_excel():
                             f"{', '.join(class_result['sheets'])}."
                         )
 
-                    if class_result.get("ignored_sheets"):
+                    # Email sheets are handled above, so don't report them as ignored
+                    ignored = [
+                        name
+                        for name in class_result.get("ignored_sheets", [])
+                        if not is_email_sheet(name)
+                    ]
+                    if ignored:
                         messages.append(
-                            f"Ignored {len(class_result['ignored_sheets'])} unrecognized sheet(s): "
-                            f"{', '.join(class_result['ignored_sheets'])}."
+                            f"Ignored {len(ignored)} unrecognized sheet(s): "
+                            f"{', '.join(ignored)}."
                         )
 
                     if not faculty_sheets and not class_result["sheets"]:
                         overall_success = False
                         messages.append(
-                            "No valid 'Faculty Timetables' or class timetable sheets found in workbook."
+                            "No valid 'Faculty Timetables', email or class timetable "
+                            "sheets found in workbook."
                         )
                 else:
                     # Legacy .xls file: run existing faculty importer directly
@@ -378,27 +418,42 @@ def import_excel():
 def search():
 
     results = []
+    adjusted_notices = []
     req_day = ""
     req_period = ""
+    req_date = ""
 
     if request.method == "POST":
 
         req_day = request.form.get("day", "")
         req_period = request.form.get("period", "")
+        req_date = request.form.get("adjustment_date", "").strip()
 
         if req_day and req_period:
+
+            db = get_db()
 
             results = search_availability(
                 req_day,
                 int(req_period),
-                get_db()
+                db,
+                target_date=req_date or None
+            )
+
+            adjusted_notices = get_slot_adjustment_notices(
+                req_day,
+                int(req_period),
+                db,
+                target_date=req_date or None
             )
 
     return render_template(
         "search.html",
         results=results,
+        adjusted_notices=adjusted_notices,
         req_day=req_day,
-        req_period=req_period
+        req_period=req_period,
+        req_date=req_date
     )
 
 
@@ -484,6 +539,7 @@ def locator():
 def view_timetable(faculty_id):
 
     db = get_db()
+    cleanup_expired_adjustments(db)
 
     with db.cursor() as cursor:
 
@@ -543,6 +599,31 @@ def view_timetable(faculty_id):
         ):
             schedule[d][p] = entry["subject_details"]
 
+    # Overlay active temporary adjustments (removed once class time ends)
+    adjustments = get_active_adjustments_for_faculty(faculty["id"], db)
+
+    for adj in adjustments["handed_over"]:
+
+        d = adj["day_of_week"]
+        p = int(adj["period"])
+
+        if d in schedule and p in schedule[d]:
+            schedule[d][p] = (
+                f"Adjusted to {adj['faculty_name']} "
+                f"({adj['adjustment_date']}): {adj['subject_details']}"
+            )
+
+    for adj in adjustments["taken_over"]:
+
+        d = adj["day_of_week"]
+        p = int(adj["period"])
+
+        if d in schedule and p in schedule[d]:
+            schedule[d][p] = (
+                f"Temporary Class (For {adj['original_faculty_name']} – "
+                f"{adj['adjustment_date']}): {adj['subject_details']}"
+            )
+
     for d in days:
 
         if schedule[d][4] == "Free":
@@ -552,7 +633,8 @@ def view_timetable(faculty_id):
         "timetable.html",
         faculty=faculty,
         schedule=schedule,
-        days=days
+        days=days,
+        active_adjustments=adjustments
     )
 
 
@@ -677,6 +759,7 @@ def room_availability():
 # --------------------------------------------------
 
 app.register_blueprint(class_timetable_bp)
+app.register_blueprint(class_adjustment_bp)
 
 
 # --------------------------------------------------

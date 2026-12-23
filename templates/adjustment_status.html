@@ -1,0 +1,79 @@
+{% extends 'base.html' %}
+{% block title %}Adjustment Request Status – CSE Timetable{% endblock %}
+{% block content %}
+<div class="animate-fade-up" style="max-width: 720px; margin: 0 auto;">
+  <div class="mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h2 class="fw-bold lumina-heading mb-0">Class Adjustment Status</h2>
+    <a href="{{ url_for('class_adjustment.index') }}" class="btn btn-outline-secondary btn-sm">
+      ← Back to Class Adjustments
+    </a>
+  </div>
+
+  {% if error_message %}
+  <div class="alert alert-danger lumina-alert d-flex align-items-center gap-2">
+    <i class="fa-solid fa-circle-exclamation"></i>
+    <div>
+      <strong>Action Cannot Be Completed ({{ error_code }}):</strong> {{ error_message }}
+    </div>
+  </div>
+  {% elif req %}
+  <div class="card p-3 p-md-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+      <span class="small text-muted">Reference: <code>{{ req.request_uuid }}</code></span>
+      <span class="badge bg-primary fs-6">{{ req.status }}</span>
+    </div>
+
+    {% if req.status == 'PENDING_FACULTY' %}
+    <div class="alert alert-info small">
+      Awaiting email response from <strong>{{ req.target_name }}</strong>. Both timetables remain unchanged until accepted and approved.
+    </div>
+    {% elif req.status == 'FACULTY_ACCEPTED' %}
+    <div class="alert alert-warning small">
+      Accepted by <strong>{{ req.target_name }}</strong>. Pending final Coordinator approval in Coordinator Login.
+    </div>
+    {% elif req.status == 'APPROVED' %}
+    <div class="alert alert-success small">
+      Approved and active for <strong>{{ req.adjustment_date }}</strong>. Automatically reverts to original timetables after the class ends.
+    </div>
+    {% elif req.status == 'FACULTY_REJECTED' %}
+    <div class="alert alert-secondary small">
+      Rejected by <strong>{{ req.target_name }}</strong>. Both timetables remain untouched.
+    </div>
+    {% elif req.status == 'COMPLETED' %}
+    <div class="alert alert-secondary small">
+      Class window completed. Temporary adjustment has been removed and both timetables have reverted to normal.
+    </div>
+    {% endif %}
+
+    <table class="table table-bordered align-middle mb-0">
+      <tbody>
+        <tr>
+          <th style="width: 34%;">Requesting Faculty (Faculty-1)</th>
+          <td>{{ req.requester_name }} ({{ req.requester_faculty_id }})</td>
+        </tr>
+        <tr>
+          <th>Substitute Faculty (Faculty-2)</th>
+          <td>{{ req.target_name }} ({{ req.target_faculty_id }})</td>
+        </tr>
+        <tr>
+          <th>Date & Day</th>
+          <td>{{ req.adjustment_date }} ({{ req.day_of_week }})</td>
+        </tr>
+        <tr>
+          <th>Period & Timing</th>
+          <td>Period {{ req.period }} ({{ period_timings.get(req.period) }})</td>
+        </tr>
+        <tr>
+          <th>Class / Room Details</th>
+          <td>{{ req.subject_details }}</td>
+        </tr>
+        <tr>
+          <th>Link Expiration</th>
+          <td>{{ req.token_expires_at }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

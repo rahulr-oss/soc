@@ -31,6 +31,19 @@
       </select>
     </div>
 
+    <!-- Optional Date input -->
+    <div class="col-12 col-sm-6 col-md-3">
+      <label class="form-label fw-semibold small text-muted mb-1">
+        Date (Optional)
+      </label>
+      <input
+        type="date"
+        name="adjustment_date"
+        class="form-control"
+        value="{{ req_date }}"
+      />
+    </div>
+
     <div
       class="{{ 'col-6' if request.method == 'POST' else 'col-12' }} col-md-2 d-grid"
     >
@@ -106,6 +119,36 @@
   {% else %}
   <div class="alert alert-warning mt-3">
     No one is free on {{ req_day }} ({{ selected_timing }}).
+  </div>
+  {% endif %}
+
+  <!-- Adjusted Notices (Temporary Class Adjustments) -->
+  {% if adjusted_notices and adjusted_notices|length > 0 %}
+  <div class="card border-info-subtle mt-4 p-3">
+    <h5 class="h6 fw-bold text-info-emphasis mb-2">
+      <i class="fa-solid fa-calendar-check me-1"></i>
+      Unavailable Due to Temporary Class Adjustments
+    </h5>
+    <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0">
+        <thead>
+          <tr>
+            <th class="text-nowrap">Faculty ID</th>
+            <th>Substitute Faculty</th>
+            <th>Reason / Adjustment Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for notice in adjusted_notices %}
+          <tr>
+            <td class="text-nowrap fw-semibold">{{ notice.faculty_id }}</td>
+            <td class="text-nowrap">{{ notice.faculty_name }}</td>
+            <td>{{ notice.message }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
   {% endif %}
 {% endif %}

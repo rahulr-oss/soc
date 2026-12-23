@@ -8,6 +8,14 @@ from flask import Blueprint, jsonify, render_template, url_for
 class_timetable_bp = Blueprint("class_timetable", __name__)
 
 FACULTY_SHEET_NAME = "Faculty Timetables"
+EMAIL_SHEET_NAMES = {
+    "emails",
+    "faculty emails",
+    "email",
+    "faculty email",
+    "mail ids",
+    "faculty mail ids",
+}
 SUBJECT_LTP_RE = re.compile(r"^(.*?)\s*\((\d+)\s*-\s*(\d+)\s*-\s*(\d+)\)$")
 FACULTY_DAY_RE = re.compile(r"\(([A-Za-z]+)\)\s*$")
 FACULTY_ID_RE = re.compile(r"^(\d+)\s*-\s*(.+)$")
@@ -49,6 +57,13 @@ def is_faculty_sheet(sheet_name: str) -> bool:
     return _clean_text(sheet_name) == FACULTY_SHEET_NAME
 
 
+def is_email_sheet(sheet_name: str) -> bool:
+    """
+    Case-insensitively matches the known faculty email sheet names.
+    """
+    return _clean_text(sheet_name).lower() in EMAIL_SHEET_NAMES
+
+
 def is_class_sheet(ws) -> bool:
     """
     Identifies class timetable sheets by checking for 'Room No' in cell A9
@@ -72,25 +87,25 @@ def is_class_sheet(ws) -> bool:
 
 def extract_faculty_only_workbook(src_path: str, dst_path: str) -> list:
     """
-    Keeps ONLY the sheet strictly named 'Faculty Timetables' (if present)
-    and deletes all class timetable sheets and unrecognized/scratch sheets
-    before saving `dst_path` for `process_excel`.
+    Keeps 'Faculty Timetables' and any 'Emails' sheet (if present) and deletes
+    class timetable sheets and unrecognized tabs before saving `dst_path` for `process_excel`.
     """
     wb = openpyxl.load_workbook(src_path)
-    faculty_names = [
-        name for name in wb.sheetnames
-        if is_faculty_sheet(name) and not is_class_sheet(wb[name])
+    keep_names = [
+        name
+        for name in wb.sheetnames
+        if (is_faculty_sheet(name) or is_email_sheet(name)) and not is_class_sheet(wb[name])
     ]
 
-    if not faculty_names:
+    if not keep_names:
         return []
 
     for name in list(wb.sheetnames):
-        if name not in faculty_names:
+        if name not in keep_names:
             del wb[name]
 
     wb.save(dst_path)
-    return faculty_names
+    return keep_names
 
 
 def _build_merge_lookup(ws):
