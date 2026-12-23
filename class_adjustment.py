@@ -1,5 +1,7 @@
 from datetime import date, timedelta
 import os
+import psycopg2
+from psycopg2.extras import RealDictCursor
 from flask import (
     Blueprint,
     current_app,
@@ -35,7 +37,20 @@ class_adjustment_bp = Blueprint("class_adjustment", __name__, url_prefix="/adjus
 
 
 def _db():
-    return g._database
+    db = getattr(g, "_database", None)
+    if db is None:
+        db_url = (
+            os.environ.get("DATABASE_URL")
+            or os.environ.get("POSTGRES_URL")
+            or os.environ.get("NEON_DATABASE_URL")
+        )
+        if not db_url:
+            raise RuntimeError("Missing DATABASE_URL in environment.")
+        db = g._database = psycopg2.connect(
+            db_url,
+            cursor_factory=RealDictCursor,
+        )
+    return db
 
 
 def _period_timings():
