@@ -125,24 +125,30 @@ def process_excel(filepath, db_conn):
                 "Import failed: Sheet 'Faculty Timetables' or 'Emails' not found.",
             )
 
-        # Standalone Emails-only workbook import
+        # Standalone Emails-only workbook import: only update faculty already in DB
         if not has_faculty_sheet and parsed_emails:
+            updated_count = 0
             with db_conn.cursor() as cursor:
                 for emp_id, info in parsed_emails.items():
                     cursor.execute(
                         """
-                        INSERT INTO faculty (id, name, weekly_workload, email)
-                        VALUES (%s, %s, 0, %s)
-                        ON CONFLICT (id) DO UPDATE SET
-                            email = EXCLUDED.email,
-                            name = COALESCE(NULLIF(EXCLUDED.name, ''), faculty.name);
+                        UPDATE faculty
+                        SET email = %s
+                        WHERE id = %s;
                         """,
-                        (emp_id, info["name"] or emp_id, info["email"]),
+                        (info["email"], emp_id),
                     )
+                    updated_count += cursor.rowcount
             db_conn.commit()
+            skipped_count = len(parsed_emails) - updated_count
+            skipped_note = (
+                f" ({skipped_count} unmatched email ID(s) skipped)"
+                if skipped_count > 0
+                else ""
+            )
             return (
                 True,
-                f"Success: Imported/updated {len(parsed_emails)} faculty email record(s) into Neon PostgreSQL.",
+                f"Success: Updated {updated_count} faculty email record(s) in Neon PostgreSQL{skipped_note}.",
             )
 
         ws = wb["Faculty Timetables"]
@@ -235,11 +241,16 @@ def process_excel(filepath, db_conn):
             )
             existing_emails = {row["id"]: row["email"] for row in cursor.fetchall()}
 
-            merged_emails = dict(existing_emails)
+            merged_emails = {
+                fid: email
+                for fid, email in existing_emails.items()
+                if fid in faculty_records
+            }
+            matched_email_count = 0
             for emp_id, info in parsed_emails.items():
-                merged_emails[emp_id] = info["email"]
-                if emp_id not in faculty_records and info["name"]:
-                    faculty_records[emp_id] = info["name"]
+                if emp_id in faculty_records:
+                    merged_emails[emp_id] = info["email"]
+                    matched_email_count += 1
 
             faculty_rows = []
             for fid, fname in faculty_records.items():
@@ -268,8 +279,10 @@ def process_excel(filepath, db_conn):
                 )
 
         db_conn.commit()
+        unmatched_emails = len(parsed_emails) - matched_email_count
         email_note = (
-            f" and {len(parsed_emails)} email mapping(s)"
+            f" and {matched_email_count} email mapping(s)"
+            + (f" ({unmatched_emails} unmatched email row(s) ignored)" if unmatched_emails > 0 else "")
             if parsed_emails
             else ""
         )
