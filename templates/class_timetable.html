@@ -1,25 +1,120 @@
-{% extends "base.html" %}
-
-{% block title %}Class Timetable | SOC Timetable Coordinator{% endblock %}
-
-{% block container_class %}container-fluid main-content mt-3 mt-md-4 px-2 px-sm-3 px-xl-4 pb-4 pb-md-5{% endblock %}
-
-{% block content %}
+{% extends "base.html" %} {% block title %}Class Timetable | SOC Timetable
+Coordinator{% endblock %} {% block container_class %}container-fluid
+main-content mt-3 mt-md-4 px-2 px-sm-3 px-xl-4 pb-4 pb-md-5{% endblock %} {%
+block content %}
 <style>
   .glass-panel {
-    background: rgba(255, 255, 255, 0.94);
-    border: 1px solid rgba(255, 255, 255, 0.8);
+    background: var(--lumina-surface, rgba(255, 255, 255, 0.94));
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--lumina-border, rgba(15, 23, 42, 0.1));
     border-radius: 16px;
-    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
+    box-shadow: var(--lumina-shadow-md, 0 10px 30px rgba(15, 23, 42, 0.07));
+    color: var(--lumina-text, #0f172a);
+  }
+
+  .ct-heading {
+    font-family: var(--lumina-font-display, "Plus Jakarta Sans", sans-serif);
+    color: var(--lumina-text, #0f172a);
+  }
+
+  .ct-btn-print {
+    color: var(--lumina-text, #0f172a);
+    background-color: var(--lumina-surface-subtle, #f1f5f9);
+    border: 1px solid var(--lumina-border-strong, #cbd5e1);
+  }
+
+  .ct-btn-print:hover:not(:disabled) {
+    color: var(--lumina-primary, #2563eb);
+    border-color: var(--lumina-primary-border, rgba(37, 99, 235, 0.3));
+    background-color: var(--lumina-primary-soft, rgba(37, 99, 235, 0.1));
+  }
+
+  .ct-btn-print:disabled {
+    opacity: 0.5;
+  }
+
+  /* Legend Badges — Light Mode */
+  .ct-badge-theory {
+    background-color: #ffffff;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+  }
+
+  .ct-badge-lab {
+    background-color: #e0f2fe;
+    color: #0369a1;
+    border: 1px solid #bae6fd;
+  }
+
+  .ct-badge-break {
+    background-color: #e2e8f0;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+  }
+
+  .ct-badge-activity {
+    background-color: #dcfce7;
+    color: #166534;
+    border: 1px solid #bbf7d0;
+  }
+
+  .ct-badge-primary-fac {
+    background-color: #ffffff;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+  }
+
+  .ct-badge-secondary-fac {
+    background-color: #fef9c3;
+    color: #713f12;
+    border: 1px solid #fde047;
+  }
+
+  /* Legend Badges — Dark Mode */
+  [data-theme="dark"] .ct-badge-theory {
+    background-color: rgba(15, 23, 42, 0.75);
+    color: #f1f5f9;
+    border-color: rgba(148, 163, 184, 0.28);
+  }
+
+  [data-theme="dark"] .ct-badge-lab {
+    background-color: rgba(14, 165, 233, 0.22);
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.35);
+  }
+
+  [data-theme="dark"] .ct-badge-break {
+    background-color: rgba(148, 163, 184, 0.2);
+    color: #cbd5e1;
+    border-color: rgba(148, 163, 184, 0.3);
+  }
+
+  [data-theme="dark"] .ct-badge-activity {
+    background-color: rgba(34, 197, 94, 0.22);
+    color: #86efac;
+    border-color: rgba(74, 222, 128, 0.32);
+  }
+
+  [data-theme="dark"] .ct-badge-primary-fac {
+    background-color: rgba(15, 23, 42, 0.75);
+    color: #f1f5f9;
+    border-color: rgba(148, 163, 184, 0.28);
+  }
+
+  [data-theme="dark"] .ct-badge-secondary-fac {
+    background-color: rgba(234, 179, 8, 0.2);
+    color: #fde047;
+    border-color: rgba(250, 204, 21, 0.35);
   }
 
   .ct-table-wrap {
     width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
-    border-radius: 10px;
-    border: 1px solid #cbd5e1;
-    background: #ffffff;
+    border-radius: 12px;
+    border: 1px solid var(--lumina-border-strong, #cbd5e1);
+    background: var(--lumina-surface-solid, #ffffff);
   }
 
   .ct-table {
@@ -31,14 +126,14 @@
 
   .ct-table th,
   .ct-table td {
-    border: 1px solid #cbd5e1;
+    border: 1px solid var(--lumina-border-strong, #cbd5e1) !important;
     padding: 0.55rem 0.45rem;
     vertical-align: middle;
   }
 
   .ct-table thead th {
-    background-color: #1e293b;
-    color: #f8fafc;
+    background-color: var(--lumina-table-head-bg, #1e293b) !important;
+    color: var(--lumina-table-head-text, #f8fafc) !important;
     font-weight: 600;
     text-align: center;
     line-height: 1.25;
@@ -50,16 +145,17 @@
   }
 
   .ct-day-cell {
-    background-color: #f1f5f9;
+    background-color: var(--lumina-surface-subtle, #f1f5f9) !important;
     font-weight: 700;
-    color: #0f172a;
+    color: var(--lumina-text, #0f172a) !important;
     text-align: center;
     white-space: nowrap;
   }
 
+  /* Timetable Slot Cells — Light Mode */
   .ct-slot-theory {
-    background-color: #ffffff;
-    color: #0f172a;
+    background-color: #ffffff !important;
+    color: #0f172a !important;
     font-weight: 600;
     text-align: center;
     overflow-wrap: break-word;
@@ -67,8 +163,8 @@
   }
 
   .ct-slot-lab {
-    background-color: #e0f2fe;
-    color: #0369a1;
+    background-color: #e0f2fe !important;
+    color: #0369a1 !important;
     font-weight: 700;
     text-align: center;
     overflow-wrap: break-word;
@@ -76,39 +172,66 @@
   }
 
   .ct-slot-break {
-    background-color: #e2e8f0;
-    color: #475569;
+    background-color: #e2e8f0 !important;
+    color: #475569 !important;
     font-weight: 700;
     letter-spacing: 0.03em;
     text-align: center;
   }
 
   .ct-slot-activity {
-    background-color: #dcfce7;
-    color: #166534;
+    background-color: #dcfce7 !important;
+    color: #166534 !important;
     font-weight: 700;
     letter-spacing: 0.04em;
     text-align: center;
   }
 
   .ct-slot-empty {
-    background-color: #f8fafc;
-    color: #94a3b8;
+    background-color: #f8fafc !important;
+    color: #94a3b8 !important;
     text-align: center;
   }
 
+  /* Timetable Slot Cells — Dark Mode */
+  [data-theme="dark"] .ct-slot-theory {
+    background-color: rgba(15, 23, 42, 0.65) !important;
+    color: #f1f5f9 !important;
+  }
+
+  [data-theme="dark"] .ct-slot-lab {
+    background-color: rgba(14, 165, 233, 0.22) !important;
+    color: #7dd3fc !important;
+  }
+
+  [data-theme="dark"] .ct-slot-break {
+    background-color: rgba(148, 163, 184, 0.18) !important;
+    color: #cbd5e1 !important;
+  }
+
+  [data-theme="dark"] .ct-slot-activity {
+    background-color: rgba(34, 197, 94, 0.22) !important;
+    color: #86efac !important;
+  }
+
+  [data-theme="dark"] .ct-slot-empty {
+    background-color: rgba(15, 23, 42, 0.42) !important;
+    color: #64748b !important;
+  }
+
+  /* Subjects & Faculty Grid — Light Mode */
   .ct-room-cell {
-    background-color: #f8fafc;
+    background-color: var(--lumina-surface-subtle, #f8fafc) !important;
     font-weight: 700;
-    color: #1e293b;
+    color: var(--lumina-text, #1e293b) !important;
     text-align: center;
     overflow-wrap: break-word;
     word-break: break-word;
   }
 
   .ct-faculty-primary {
-    background-color: #ffffff;
-    color: #0f172a;
+    background-color: #ffffff !important;
+    color: #0f172a !important;
     vertical-align: top;
     font-size: 0.81rem;
     overflow-wrap: anywhere;
@@ -116,12 +239,23 @@
   }
 
   .ct-faculty-secondary {
-    background-color: #fef9c3;
-    color: #713f12;
+    background-color: #fef9c3 !important;
+    color: #713f12 !important;
     vertical-align: top;
     font-size: 0.81rem;
     overflow-wrap: anywhere;
     word-break: break-word;
+  }
+
+  /* Subjects & Faculty Grid — Dark Mode */
+  [data-theme="dark"] .ct-faculty-primary {
+    background-color: rgba(15, 23, 42, 0.65) !important;
+    color: #f1f5f9 !important;
+  }
+
+  [data-theme="dark"] .ct-faculty-secondary {
+    background-color: rgba(234, 179, 8, 0.18) !important;
+    color: #fde047 !important;
   }
 
   .faculty-line {
@@ -146,6 +280,11 @@
     margin-right: 4px;
   }
 
+  [data-theme="dark"] .faculty-id-badge {
+    background: rgba(148, 163, 184, 0.24);
+    color: #e2e8f0;
+  }
+
   .faculty-day-badge {
     display: inline-block;
     font-size: 0.72rem;
@@ -155,6 +294,11 @@
     padding: 1px 6px;
     border-radius: 999px;
     margin-left: 4px;
+  }
+
+  [data-theme="dark"] .faculty-day-badge {
+    background: rgba(59, 130, 246, 0.28);
+    color: #93c5fd;
   }
 
   /* Desktop & Laptop: Fit full screen width without horizontal scrolling */
@@ -194,7 +338,7 @@
       left: 0;
       z-index: 2;
       min-width: 86px;
-      box-shadow: 2px 0 5px rgba(15, 23, 42, 0.08);
+      box-shadow: 2px 0 6px rgba(15, 23, 42, 0.14);
     }
 
     .ct-timetable-grid thead th:first-child,
@@ -208,18 +352,30 @@
       width: 100%;
     }
 
+    .ct-controls-bar label {
+      width: 100%;
+      text-align: left;
+    }
+
     .ct-controls-bar .form-select {
-      flex: 1 1 auto;
+      flex: 1 1 100%;
+      width: 100% !important;
       min-width: 0 !important;
+    }
+
+    .ct-controls-bar button {
+      flex: 1 1 calc(50% - 0.5rem);
     }
   }
 
   @media print {
     body {
       background: #ffffff !important;
+      color: #0f172a !important;
     }
 
     nav,
+    footer,
     .navbar,
     .no-print {
       display: none !important;
@@ -237,11 +393,17 @@
       padding: 0 !important;
       margin-bottom: 1rem !important;
       background: #ffffff !important;
+      color: #0f172a !important;
+    }
+
+    .ct-heading {
+      color: #0f172a !important;
     }
 
     .ct-table-wrap {
       overflow: visible !important;
       border: none !important;
+      background: #ffffff !important;
     }
 
     .ct-timetable-grid,
@@ -256,40 +418,108 @@
       padding: 4px 4px !important;
       position: static !important;
       box-shadow: none !important;
+      border-color: #cbd5e1 !important;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
+    }
+
+    .ct-day-cell,
+    .ct-room-cell {
+      background-color: #f1f5f9 !important;
+      color: #0f172a !important;
+    }
+
+    .ct-slot-theory,
+    .ct-faculty-primary {
+      background-color: #ffffff !important;
+      color: #0f172a !important;
+    }
+
+    .ct-slot-lab {
+      background-color: #e0f2fe !important;
+      color: #0369a1 !important;
+    }
+
+    .ct-slot-break {
+      background-color: #e2e8f0 !important;
+      color: #475569 !important;
+    }
+
+    .ct-slot-activity {
+      background-color: #dcfce7 !important;
+      color: #166534 !important;
+    }
+
+    .ct-slot-empty {
+      background-color: #f8fafc !important;
+      color: #94a3b8 !important;
+    }
+
+    .ct-faculty-secondary {
+      background-color: #fef9c3 !important;
+      color: #713f12 !important;
     }
   }
 </style>
 
 <div
   id="classTimetableRoot"
-  class="w-100"
+  class="w-100 animate-fade-up"
   data-config="{{ page_config | tojson | forceescape }}"
 >
   <!-- Centered Class Selector Card -->
-  <div class="glass-panel p-3 mb-3 mb-md-4">
-    <div class="d-flex flex-wrap justify-content-center align-items-center gap-2 gap-sm-3 ct-controls-bar no-print">
-      <label for="sheetSelect" class="fw-semibold small text-secondary mb-0">Class / Section:</label>
-      <select id="sheetSelect" class="form-select form-select-sm" style="width: auto; min-width: 240px;">
+  <div class="glass-panel p-3 mb-3 mb-md-4 no-print">
+    <form
+      id="classTimetableForm"
+      class="d-flex flex-wrap justify-content-center align-items-center gap-2 gap-sm-3 ct-controls-bar"
+    >
+      <label for="sheetSelect" class="fw-semibold small text-muted mb-0"
+        >Class / Section:</label
+      >
+      <select
+        id="sheetSelect"
+        class="form-select form-select-sm"
+        style="width: auto; min-width: 240px"
+        required
+      >
         <option value="">No class timetables available</option>
       </select>
 
-      <button id="printTimetableBtn" type="button" class="btn btn-outline-dark btn-sm">
+      <button
+        id="getTimetableBtn"
+        type="submit"
+        class="btn btn-primary btn-sm px-3"
+        disabled
+      >
+        <i class="fa-solid fa-magnifying-glass me-1"></i>Get Timetable
+      </button>
+
+      <button
+        id="printTimetableBtn"
+        type="button"
+        class="btn ct-btn-print btn-sm px-3"
+        disabled
+      >
         <i class="fa-solid fa-print me-1"></i>Print
       </button>
-    </div>
+    </form>
 
     <!-- Error / Notice Banner -->
-    <div id="statusAlert" class="alert mt-3 mb-0 d-none no-print" role="alert"></div>
+    <div id="statusAlert" class="alert mt-3 mb-0 d-none" role="alert"></div>
   </div>
 
-  <!-- Empty State Placeholder -->
+  <!-- Empty / Prompt State Placeholder -->
   <div id="emptyStatePanel" class="glass-panel p-5 text-center">
-    <i class="fa-regular fa-calendar-xmark fa-2x text-secondary mb-2"></i>
-    <h5 class="fw-semibold mb-1">No Class Timetables Available</h5>
-    <p class="text-muted small mb-0">
-      Class schedules have not been published yet. Please check back once the timetable is updated.
+    <i
+      id="emptyStateIcon"
+      class="fa-regular fa-calendar-xmark fa-2x text-muted mb-2"
+    ></i>
+    <h5 id="emptyStateTitle" class="fw-semibold ct-heading mb-1">
+      No Class Timetables Available
+    </h5>
+    <p id="emptyStateMsg" class="text-muted small mb-0">
+      Class schedules have not been published yet. Please check back once the
+      timetable is updated.
     </p>
   </div>
 
@@ -297,13 +527,17 @@
   <div id="timetableContentPanel" class="d-none">
     <!-- Section 1: Weekly Grid -->
     <div class="glass-panel p-3 p-md-4 mb-3 mb-md-4">
-      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <h3 id="activeSheetHeading" class="h5 fw-bold mb-0">Class Timetable</h3>
+      <div
+        class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"
+      >
+        <h3 id="activeSheetHeading" class="h5 fw-bold ct-heading mb-0">
+          Class Timetable
+        </h3>
         <div class="d-flex flex-wrap gap-2 small no-print">
-          <span class="badge rounded-pill text-bg-light border">Theory</span>
-          <span class="badge rounded-pill" style="background:#e0f2fe;color:#0369a1;">Lab Session</span>
-          <span class="badge rounded-pill" style="background:#e2e8f0;color:#475569;">Lunch Break</span>
-          <span class="badge rounded-pill" style="background:#dcfce7;color:#166534;">Activity Day</span>
+          <span class="badge rounded-pill ct-badge-theory">Theory</span>
+          <span class="badge rounded-pill ct-badge-lab">Lab Session</span>
+          <span class="badge rounded-pill ct-badge-break">Lunch Break</span>
+          <span class="badge rounded-pill ct-badge-activity">Activity Day</span>
         </div>
       </div>
 
@@ -317,11 +551,15 @@
 
     <!-- Section 2: Subjects & Faculty Table -->
     <div class="glass-panel p-3 p-md-4">
-      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <h3 class="h5 fw-bold mb-0">Subjects & Assigned Faculty</h3>
-        <div class="d-flex flex-wrap align-items-center gap-2 small">
-          <span class="badge border text-dark" style="background:#ffffff;">Row 1: Primary Faculty</span>
-          <span class="badge border text-dark" style="background:#fef9c3;">Row 2: Secondary Faculty</span>
+      <div
+        class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"
+      >
+        <h3 class="h5 fw-bold ct-heading mb-0">Subjects & Assigned Faculty</h3>
+        <div class="d-flex flex-wrap align-items-center gap-2 small no-print">
+          <span class="badge ct-badge-primary-fac">Row 1: Primary Faculty</span>
+          <span class="badge ct-badge-secondary-fac"
+            >Row 2: Secondary Faculty</span
+          >
         </div>
       </div>
 
@@ -341,9 +579,14 @@
     if (!rootEl) return;
 
     const config = JSON.parse(rootEl.dataset.config || "{}");
+    const formEl = document.getElementById("classTimetableForm");
     const sheetSelect = document.getElementById("sheetSelect");
+    const getTimetableBtn = document.getElementById("getTimetableBtn");
     const statusAlert = document.getElementById("statusAlert");
     const emptyPanel = document.getElementById("emptyStatePanel");
+    const emptyStateIcon = document.getElementById("emptyStateIcon");
+    const emptyStateTitle = document.getElementById("emptyStateTitle");
+    const emptyStateMsg = document.getElementById("emptyStateMsg");
     const contentPanel = document.getElementById("timetableContentPanel");
     const activeHeading = document.getElementById("activeSheetHeading");
     const timetableHead = document.getElementById("timetableHead");
@@ -352,13 +595,29 @@
     const facultyBody = document.getElementById("facultyBody");
     const printBtn = document.getElementById("printTimetableBtn");
 
+    // In-memory cache & deduplicated in-flight requests for instant sheet loads
+    const sheetCache = Object.create(null);
+    const inFlightRequests = Object.create(null);
+
     function showStatus(type, message) {
-      statusAlert.className = "alert mt-3 mb-0 no-print alert-" + type;
+      statusAlert.className = "alert mt-3 mb-0 lumina-alert alert-" + type;
       statusAlert.textContent = message;
     }
 
     function hideStatus() {
       statusAlert.classList.add("d-none");
+    }
+
+    function setLoading(isLoading) {
+      getTimetableBtn.disabled = isLoading;
+      sheetSelect.disabled = isLoading;
+      if (isLoading) {
+        getTimetableBtn.innerHTML =
+          '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Loading...';
+      } else {
+        getTimetableBtn.innerHTML =
+          '<i class="fa-solid fa-magnifying-glass me-1"></i>Get Timetable';
+      }
     }
 
     function populateDropdown(sheets, selectedName) {
@@ -369,10 +628,20 @@
         opt.textContent = "No class timetables available";
         sheetSelect.appendChild(opt);
         sheetSelect.disabled = true;
+        getTimetableBtn.disabled = true;
+        printBtn.disabled = true;
         return;
       }
 
       sheetSelect.disabled = false;
+      getTimetableBtn.disabled = false;
+      printBtn.disabled = true;
+
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "-- Select Class / Section --";
+      sheetSelect.appendChild(placeholder);
+
       sheets.forEach(function (name) {
         const opt = document.createElement("option");
         opt.value = name;
@@ -380,9 +649,22 @@
         sheetSelect.appendChild(opt);
       });
 
-      const target = selectedName && sheets.includes(selectedName) ? selectedName : sheets[0];
-      sheetSelect.value = target;
-      loadSheet(target);
+      if (emptyStateIcon) {
+        emptyStateIcon.className =
+          "fa-regular fa-calendar-days fa-2x text-primary mb-2";
+      }
+      if (emptyStateTitle) {
+        emptyStateTitle.textContent = "Select a Class / Section";
+      }
+      if (emptyStateMsg) {
+        emptyStateMsg.textContent =
+          "Choose a class from the dropdown above and click Get Timetable to view the schedule.";
+      }
+
+      if (selectedName && sheets.includes(selectedName)) {
+        sheetSelect.value = selectedName;
+        loadSheet(selectedName);
+      }
     }
 
     function formatPeriodHeader(th, periodText) {
@@ -515,7 +797,8 @@
         const emptyTd = document.createElement("td");
         emptyTd.colSpan = Math.max(subjects.length + 1, 2);
         emptyTd.className = "text-center text-muted py-3";
-        emptyTd.textContent = "No room or faculty mappings found in this sheet.";
+        emptyTd.textContent =
+          "No room or faculty mappings found in this sheet.";
         emptyRow.appendChild(emptyTd);
         facultyBody.appendChild(emptyRow);
         return;
@@ -558,33 +841,97 @@
       });
     }
 
+    function renderSheetData(data) {
+      activeHeading.textContent = "Class Timetable — " + data.sheet_name;
+      renderTimetableGrid(data);
+      renderSubjectsAndFaculty(data);
+
+      emptyPanel.classList.add("d-none");
+      contentPanel.classList.remove("d-none");
+      printBtn.disabled = false;
+    }
+
+    function fetchSheetData(sheetName) {
+      if (sheetCache[sheetName]) {
+        return Promise.resolve(sheetCache[sheetName]);
+      }
+      if (inFlightRequests[sheetName]) {
+        return inFlightRequests[sheetName];
+      }
+
+      const url = (config.dataUrlTemplate || "").replace(
+        "__SHEET__",
+        encodeURIComponent(sheetName),
+      );
+
+      const reqPromise = fetch(url)
+        .then(async function (resp) {
+          const data = await resp.json();
+          if (!resp.ok) {
+            throw new Error(
+              data.error || "Unable to load selected class sheet.",
+            );
+          }
+          sheetCache[sheetName] = data;
+          return data;
+        })
+        .finally(function () {
+          delete inFlightRequests[sheetName];
+        });
+
+      inFlightRequests[sheetName] = reqPromise;
+      return reqPromise;
+    }
+
     async function loadSheet(sheetName) {
       if (!sheetName) return;
-      const url = (config.dataUrlTemplate || "").replace("__SHEET__", encodeURIComponent(sheetName));
 
+      // Instant render if already cached
+      if (sheetCache[sheetName]) {
+        renderSheetData(sheetCache[sheetName]);
+        return;
+      }
+
+      setLoading(true);
       try {
-        const resp = await fetch(url);
-        const data = await resp.json();
-        if (!resp.ok) {
-          showStatus("danger", data.error || "Unable to load selected class sheet.");
-          return;
-        }
-
-        activeHeading.textContent = "Class Timetable — " + data.sheet_name;
-        renderTimetableGrid(data);
-        renderSubjectsAndFaculty(data);
-
-        emptyPanel.classList.add("d-none");
-        contentPanel.classList.remove("d-none");
+        const data = await fetchSheetData(sheetName);
+        renderSheetData(data);
       } catch (err) {
-        showStatus("danger", "Network error while fetching class timetable: " + err.message);
+        showStatus(
+          "danger",
+          err.message || "Network error while fetching class timetable.",
+        );
+      } finally {
+        setLoading(false);
       }
     }
 
-    sheetSelect.addEventListener("change", function () {
-      hideStatus();
-      loadSheet(sheetSelect.value);
-    });
+    // Silently pre-fetch as soon as the user picks a section in the dropdown
+    if (sheetSelect) {
+      sheetSelect.addEventListener("change", function () {
+        const selectedSheet = sheetSelect.value;
+        if (selectedSheet) {
+          fetchSheetData(selectedSheet).catch(function () {});
+        }
+      });
+    }
+
+    if (formEl) {
+      formEl.addEventListener("submit", function (e) {
+        e.preventDefault();
+        hideStatus();
+        const selectedSheet = sheetSelect.value;
+        if (!selectedSheet) {
+          showStatus(
+            "warning",
+            "Please select a Class / Section before clicking Get Timetable.",
+          );
+          sheetSelect.focus();
+          return;
+        }
+        loadSheet(selectedSheet);
+      });
+    }
 
     if (printBtn) {
       printBtn.addEventListener("click", function () {

@@ -1,116 +1,189 @@
 {% extends 'base.html' %}
+{% block title %}Class Locator – CSE Timetable{% endblock %}
 {% block content %}
-<h2 class="fw-bold mb-3">Class Locator</h2>
+<style>
+  .locator-badge-occupied {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background-color: #fee2e2;
+    color: #b91c1c;
+    border: 1px solid #fecaca;
+  }
 
-<div class="card p-3 p-md-4 mb-4">
-  <form method="POST" class="row g-3 align-items-end">
-    <div class="col-12 col-sm-6 col-md-3 col-lg-2">
-      <label class="form-label fw-semibold small text-muted mb-1">
-        Day of Week
-      </label>
-      <select name="day" class="form-select" required>
-        <option value="Monday" {{ 'selected' if req_day == 'Monday' else '' }}>Monday</option>
-        <option value="Tuesday" {{ 'selected' if req_day == 'Tuesday' else '' }}>Tuesday</option>
-        <option value="Wednesday" {{ 'selected' if req_day == 'Wednesday' else '' }}>Wednesday</option>
-        <option value="Thursday" {{ 'selected' if req_day == 'Thursday' else '' }}>Thursday</option>
-        <option value="Friday" {{ 'selected' if req_day == 'Friday' else '' }}>Friday</option>
-        <option value="Saturday" {{ 'selected' if req_day == 'Saturday' else '' }}>Saturday</option>
-      </select>
-    </div>
-    <div class="col-12 col-sm-6 col-md-4 col-lg-3">
-      <label class="form-label fw-semibold small text-muted mb-1">
-        Time Slot
-      </label>
-      <select name="period" class="form-select" required>
-        {% for p, timing in period_timings.items() %}
-        <option value="{{ p }}" {{ 'selected' if req_period|string == p|string else '' }}>
-          {{ timing }}
-        </option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="col-12 col-md-3 col-lg-5">
-      <label class="form-label fw-semibold small text-muted mb-1">
-        Faculty Search
-      </label>
-      <input
-        type="text"
-        name="query"
-        class="form-control"
-        placeholder="Enter Faculty ID or Name (optional)"
-        value="{{ req_query }}"
-      />
-    </div>
-    <div class="col-12 col-md-2 d-grid">
-      <button type="submit" class="btn btn-primary">
-        <i class="fa-solid fa-location-dot me-1"></i> Locate
-      </button>
-    </div>
-  </form>
-</div>
+  .locator-badge-free {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background-color: #dcfce7;
+    color: #15803d;
+    border: 1px solid #bbf7d0;
+  }
 
-{% if searched %}
-  {% set selected_timing = period_timings.get(req_period|int, 'Period ' ~ req_period) %}
-  {% if results|length > 0 %}
-  <h4 class="h5 fw-bold mt-2 mb-3">
-    Faculty Location for {{ req_day }} ({{ selected_timing }})
-  </h4>
-  <div class="table-responsive">
-    <table class="table table-striped align-middle">
-      <thead>
-        <tr>
-          <th class="text-nowrap">Faculty ID</th>
-          <th>Name</th>
-          <th class="text-nowrap">Status</th>
-          <th>Class / Room Details</th>
-          <th class="text-center text-nowrap">View Timetable</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for r in results %}
-        <tr>
-          <td class="text-nowrap fw-medium">{{ r.id }}</td>
-          <td class="text-nowrap">{{ r.name }}</td>
-          <td class="text-nowrap">
-            {% if r.is_occupied %}
-            <span class="badge bg-danger">In Class</span>
-            {% else %}
-            <span class="badge bg-success">Free</span>
-            {% endif %}
-          </td>
-          <td>{{ r.subject_details }}</td>
-          <td class="text-center">
-            <a
-              href="{{ url_for('view_timetable', faculty_id=r.id) }}"
-              class="btn btn-sm btn-outline-primary"
-              title="View {{ r.name }}'s Timetable"
-              aria-label="View Timetable for {{ r.name }}"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="16"
-                height="16"
-                fill="currentColor"
-                viewBox="0 0 16 16"
+  .locator-count-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--lumina-primary, #2563eb);
+    background-color: var(--lumina-primary-soft, rgba(37, 99, 235, 0.1));
+    border: 1px solid var(--lumina-primary-border, rgba(37, 99, 235, 0.24));
+  }
+
+  [data-theme="dark"] .locator-badge-occupied {
+    background-color: rgba(239, 68, 68, 0.2);
+    color: #fca5a5;
+    border-color: rgba(248, 113, 113, 0.32);
+  }
+
+  [data-theme="dark"] .locator-badge-free {
+    background-color: rgba(34, 197, 94, 0.2);
+    color: #86efac;
+    border-color: rgba(74, 222, 128, 0.32);
+  }
+</style>
+
+<div class="animate-fade-up">
+  <div class="mb-3">
+    <h2 class="fw-bold lumina-heading mb-1">Class Locator</h2>
+    <p class="text-muted mb-0">
+      Locate a faculty member's active classroom or check free status for a specific period
+    </p>
+  </div>
+
+  <div class="card p-3 p-md-4 mb-4">
+    <form method="POST" class="row g-3 align-items-end">
+      <div class="col-12 col-sm-6 col-md-3 col-lg-2">
+        <label class="form-label fw-semibold small text-muted mb-1">
+          Day of Week
+        </label>
+        <select name="day" class="form-select" required>
+          <option value="Monday" {{ 'selected' if req_day == 'Monday' else '' }}>Monday</option>
+          <option value="Tuesday" {{ 'selected' if req_day == 'Tuesday' else '' }}>Tuesday</option>
+          <option value="Wednesday" {{ 'selected' if req_day == 'Wednesday' else '' }}>Wednesday</option>
+          <option value="Thursday" {{ 'selected' if req_day == 'Thursday' else '' }}>Thursday</option>
+          <option value="Friday" {{ 'selected' if req_day == 'Friday' else '' }}>Friday</option>
+          <option value="Saturday" {{ 'selected' if req_day == 'Saturday' else '' }}>Saturday</option>
+        </select>
+      </div>
+      <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+        <label class="form-label fw-semibold small text-muted mb-1">
+          Time Slot
+        </label>
+        <select name="period" class="form-select" required>
+          {% for p, timing in period_timings.items() %}
+          <option value="{{ p }}" {{ 'selected' if req_period|string == p|string else '' }}>
+            {{ timing }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-3 col-lg-5">
+        <label class="form-label fw-semibold small text-muted mb-1">
+          Faculty Search
+        </label>
+        <input
+          type="text"
+          name="query"
+          class="form-control"
+          placeholder="Enter Faculty ID or Name (optional)"
+          value="{{ req_query }}"
+        />
+      </div>
+      <div class="col-12 col-md-2 d-grid">
+        <button type="submit" class="btn btn-primary">
+          <i class="fa-solid fa-location-dot me-1"></i> Locate
+        </button>
+      </div>
+    </form>
+  </div>
+
+  {% if searched %}
+    {% set selected_timing = period_timings.get(req_period|int, 'Period ' ~ req_period) %}
+    {% if results|length > 0 %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 mb-3">
+      <h4 class="h5 fw-bold lumina-heading mb-0">
+        Faculty Location for {{ req_day }} ({{ selected_timing }})
+      </h4>
+      <span class="locator-count-pill tabular-nums">
+        <i class="fa-solid fa-users"></i>
+        <span>{{ results|length }} Faculty</span>
+      </span>
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-striped align-middle">
+        <thead>
+          <tr>
+            <th class="text-nowrap">Faculty ID</th>
+            <th>Name</th>
+            <th class="text-nowrap">Status</th>
+            <th>Class / Room Details</th>
+            <th class="text-center text-nowrap">View Timetable</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in results %}
+          <tr>
+            <td class="text-nowrap fw-semibold tabular-nums">{{ r.id }}</td>
+            <td class="text-nowrap fw-medium">{{ r.name }}</td>
+            <td class="text-nowrap">
+              {% if r.is_occupied %}
+              <span class="locator-badge-occupied">
+                <i class="fa-solid fa-chalkboard-user"></i> In Class
+              </span>
+              {% else %}
+              <span class="locator-badge-free">
+                <i class="fa-solid fa-circle-check"></i> Free
+              </span>
+              {% endif %}
+            </td>
+            <td>{{ r.subject_details }}</td>
+            <td class="text-center">
+              <a
+                href="{{ url_for('view_timetable', faculty_id=r.id) }}"
+                class="btn btn-sm btn-outline-primary rounded-3"
+                title="View {{ r.name }}'s Timetable"
+                aria-label="View Timetable for {{ r.name }}"
               >
-                <path
-                  d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8M1.173 8a13 13 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5s3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5s-3.879-1.168-5.168-2.457A13 13 0 0 1 1.172 8z"
-                />
-                <path
-                  d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0"
-                />
-              </svg>
-            </a>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <div class="alert alert-warning mt-3">
-    No matching faculty found for "{{ req_query }}".
-  </div>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  fill="currentColor"
+                  viewBox="0 0 16 16"
+                >
+                  <path
+                    d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8M1.173 8a13 13 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5s3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5s-3.879-1.168-5.168-2.457A13 13 0 0 1 1.172 8z"
+                  />
+                  <path
+                    d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0"
+                  />
+                </svg>
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="alert alert-warning lumina-alert d-flex align-items-center gap-2 mt-3">
+      <i class="fa-solid fa-triangle-exclamation"></i>
+      <span>No matching faculty found for "{{ req_query }}".</span>
+    </div>
+    {% endif %}
   {% endif %}
-{% endif %}
+</div>
 {% endblock %}

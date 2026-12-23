@@ -1,65 +1,116 @@
-{% extends 'base.html' %} {% block content %}
-<h2>Faculty TimeTable</h2>
-<form method="POST" class="row g-3 mt-3">
-  <div class="col-md-6">
-    <input
-      type="text"
-      name="query"
-      class="form-control"
-      placeholder="Enter Emp ID or any part of Faculty Name"
-      value="{{ req_query }}"
-      required
-    />
-  </div>
-  <div class="col-auto">
-    <button type="submit" class="btn btn-primary">Search</button>
-  </div>
-</form>
+{% extends 'base.html' %} {% block title %}Individual TimeTable Search – CSE
+Timetable{% endblock %} {% block content %}
+<style>
+  .ts-count-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--lumina-primary, #2563eb);
+    background-color: var(--lumina-primary-soft, rgba(37, 99, 235, 0.1));
+    border: 1px solid var(--lumina-primary-border, rgba(37, 99, 235, 0.24));
+  }
+</style>
 
-{% if searched %} {% if results|length > 0 %}
-<h4 class="mt-4">Matching Faculty ({{ results|length }})</h4>
-<table class="table table-striped align-middle mt-3">
-  <thead>
-    <tr>
-      <th>Faculty ID</th>
-      <th>Name</th>
-      <th class="text-center">View Timetable</th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for r in results %}
-    <tr>
-      <td>{{ r.id }}</td>
-      <td>{{ r.name }}</td>
-      <td class="text-center">
-        <a
-          href="{{ url_for('view_timetable', faculty_id=r.id, src='timetable') }}"
-          class="btn btn-sm btn-outline-primary"
-          title="View {{ r.name }}'s Timetable"
-          aria-label="View Timetable for {{ r.name }}"
+<div class="animate-fade-up">
+  <div class="mb-3">
+    <h2 class="fw-bold lumina-heading mb-1">Individual Faculty TimeTable</h2>
+    <p class="text-muted mb-0">
+      Search by Employee ID or any part of a faculty member's name to view their
+      weekly schedule
+    </p>
+  </div>
+
+  <div class="card p-3 p-md-4 mb-4">
+    <form method="POST" class="row g-3 align-items-end">
+      <div class="col-12 col-md-8 col-lg-6">
+        <label
+          for="facultyQueryInput"
+          class="form-label fw-semibold small text-muted mb-1"
         >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="16"
-            height="16"
-            fill="currentColor"
-            viewBox="0 0 16 16"
-          >
-            <path
-              d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8M1.173 8a13 13 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5s3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5s-3.879-1.168-5.168-2.457A13 13 0 0 1 1.172 8z"
-            />
-            <path
-              d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0"
-            />
-          </svg>
-        </a>
-      </td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
-{% else %}
-<div class="alert alert-warning mt-4">
-  No faculty found matching "{{ req_query }}".
+          Faculty Name or Employee ID
+        </label>
+        <input
+          id="facultyQueryInput"
+          type="text"
+          name="query"
+          class="form-control"
+          placeholder="Enter Emp ID or any part of Faculty Name"
+          value="{{ req_query }}"
+          required
+        />
+      </div>
+      <div class="col-12 col-sm-auto d-grid">
+        <button type="submit" class="btn btn-primary px-4">
+          <i class="fa-solid fa-magnifying-glass me-1"></i> Search
+        </button>
+      </div>
+    </form>
+  </div>
+
+  {% if searched %} {% if results|length > 0 %}
+  <div
+    class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 mb-3"
+  >
+    <h4 class="h5 fw-bold lumina-heading mb-0">Matching Faculty</h4>
+    <span class="ts-count-pill tabular-nums">
+      <i class="fa-solid fa-users"></i>
+      <span>{{ results|length }} Found</span>
+    </span>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-striped align-middle">
+      <thead>
+        <tr>
+          <th class="text-nowrap">Faculty ID</th>
+          <th>Name</th>
+          <th class="text-center text-nowrap">View Timetable</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in results %}
+        <tr>
+          <td class="text-nowrap fw-semibold tabular-nums">{{ r.id }}</td>
+          <td class="text-nowrap fw-medium">{{ r.name }}</td>
+          <td class="text-center">
+            <a
+              href="{{ url_for('view_timetable', faculty_id=r.id, src='timetable') }}"
+              class="btn btn-sm btn-outline-primary rounded-3"
+              title="View {{ r.name }}'s Timetable"
+              aria-label="View Timetable for {{ r.name }}"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                fill="currentColor"
+                viewBox="0 0 16 16"
+              >
+                <path
+                  d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8M1.173 8a13 13 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5s3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5s-3.879-1.168-5.168-2.457A13 13 0 0 1 1.172 8z"
+                />
+                <path
+                  d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0"
+                />
+              </svg>
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div
+    class="alert alert-warning lumina-alert d-flex align-items-center gap-2 mt-3"
+  >
+    <i class="fa-solid fa-triangle-exclamation"></i>
+    <span>No faculty found matching "{{ req_query }}".</span>
+  </div>
+  {% endif %} {% endif %}
 </div>
-{% endif %} {% endif %} {% endblock %}
+{% endblock %}

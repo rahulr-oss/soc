@@ -1,25 +1,37 @@
-{% extends "base.html" %}
-
-{% block title %}{{ faculty.name }} — Weekly Timetable{% endblock %}
-
-{% block container_class %}container-fluid main-content mt-3 mt-md-4 px-2 px-sm-3 px-xl-4 pb-4 pb-md-5{% endblock %}
-
-{% block content %}
+{% extends "base.html" %} {% block title %}{{ faculty.name }} — Weekly
+Timetable{% endblock %} {% block container_class %}container-fluid main-content
+mt-3 mt-md-4 px-2 px-sm-3 px-xl-4 pb-4 pb-md-5{% endblock %} {% block content %}
 <style>
   .ft-panel {
-    background: rgba(255, 255, 255, 0.94);
-    border: 1px solid rgba(255, 255, 255, 0.8);
+    background: var(--lumina-surface, rgba(255, 255, 255, 0.94));
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--lumina-border, rgba(15, 23, 42, 0.1));
     border-radius: 16px;
-    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
+    box-shadow: var(--lumina-shadow-md, 0 10px 30px rgba(15, 23, 42, 0.07));
+    color: var(--lumina-text, #0f172a);
+  }
+
+  .ft-title {
+    color: var(--lumina-text, #0f172a);
+    font-family: var(--lumina-font-display, "Plus Jakarta Sans", sans-serif);
+  }
+
+  .ft-subtitle {
+    color: var(--lumina-text-muted, #64748b);
+  }
+
+  .ft-subtitle strong {
+    color: var(--lumina-text, #0f172a);
   }
 
   .ft-table-wrap {
     width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
-    border-radius: 10px;
-    border: 1px solid #cbd5e1;
-    background: #ffffff;
+    border-radius: 12px;
+    border: 1px solid var(--lumina-border-strong, #cbd5e1);
+    background: var(--lumina-surface-solid, #ffffff);
   }
 
   .ft-table {
@@ -30,7 +42,7 @@
 
   .ft-table th,
   .ft-table td {
-    border: 1px solid #cbd5e1;
+    border: 1px solid var(--lumina-border-strong, #cbd5e1) !important;
     vertical-align: middle;
     text-align: center;
     padding: 8px 6px;
@@ -40,8 +52,8 @@
     height: 54px;
     font-size: 0.82rem;
     font-weight: 600;
-    background-color: #1e293b;
-    color: #f8fafc;
+    background-color: var(--lumina-table-head-bg, #1e293b) !important;
+    color: var(--lumina-table-head-text, #f8fafc) !important;
   }
 
   .ft-table tbody td {
@@ -54,26 +66,45 @@
 
   .ft-table tbody td:first-child {
     font-weight: 700;
-    background-color: #f1f5f9;
-    color: #0f172a;
+    background-color: var(--lumina-surface-subtle, #f1f5f9) !important;
+    color: var(--lumina-text, #0f172a) !important;
     white-space: nowrap;
   }
 
-  .slot-occupied {
+  /* Light Mode Slot Colors */
+  .ft-table tbody td.slot-occupied {
     background-color: #e7f1ff !important;
-    color: #084298;
+    color: #084298 !important;
     font-weight: 600;
   }
 
-  .slot-lunch {
+  .ft-table tbody td.slot-lunch {
     background-color: #fff3cd !important;
-    color: #664d03;
+    color: #664d03 !important;
     font-weight: 600;
   }
 
-  .slot-free {
+  .ft-table tbody td.slot-free {
     background-color: #ffffff !important;
-    color: #6c757d;
+    color: #64748b !important;
+  }
+
+  /* Dark Mode Slot Colors */
+  [data-theme="dark"] .ft-table tbody td.slot-occupied {
+    background-color: rgba(37, 99, 235, 0.24) !important;
+    color: #93c5fd !important;
+    font-weight: 600;
+  }
+
+  [data-theme="dark"] .ft-table tbody td.slot-lunch {
+    background-color: rgba(245, 158, 11, 0.2) !important;
+    color: #fcd34d !important;
+    font-weight: 600;
+  }
+
+  [data-theme="dark"] .ft-table tbody td.slot-free {
+    background-color: rgba(15, 23, 42, 0.65) !important;
+    color: #94a3b8 !important;
   }
 
   /* Desktop & Laptop: Expand full screen width without horizontal scrolling */
@@ -106,7 +137,7 @@
       left: 0;
       z-index: 2;
       min-width: 104px;
-      box-shadow: 2px 0 5px rgba(15, 23, 42, 0.08);
+      box-shadow: 2px 0 6px rgba(15, 23, 42, 0.14);
     }
 
     .ft-table thead th:first-child {
@@ -117,6 +148,7 @@
   @media print {
     body {
       background: #ffffff !important;
+      color: #0f172a !important;
     }
 
     nav,
@@ -136,11 +168,19 @@
       border: none !important;
       padding: 0 !important;
       background: #ffffff !important;
+      color: #0f172a !important;
+    }
+
+    .ft-title,
+    .ft-subtitle,
+    .ft-subtitle strong {
+      color: #0f172a !important;
     }
 
     .ft-table-wrap {
       overflow: visible !important;
       border: none !important;
+      background: #ffffff !important;
     }
 
     .ft-table {
@@ -154,19 +194,40 @@
       padding: 4px !important;
       position: static !important;
       box-shadow: none !important;
+      border-color: #cbd5e1 !important;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
+    }
+
+    .ft-table tbody td:first-child {
+      background-color: #f1f5f9 !important;
+      color: #0f172a !important;
+    }
+
+    .ft-table tbody td.slot-occupied {
+      background-color: #e7f1ff !important;
+      color: #084298 !important;
+    }
+
+    .ft-table tbody td.slot-lunch {
+      background-color: #fff3cd !important;
+      color: #664d03 !important;
+    }
+
+    .ft-table tbody td.slot-free {
+      background-color: #ffffff !important;
+      color: #64748b !important;
     }
   }
 </style>
 
-<div class="ft-panel p-3 p-md-4">
+<div class="ft-panel p-3 p-md-4 animate-fade-up">
   <div
     class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3"
   >
     <div>
-      <h2 class="h4 fw-bold mb-1">Faculty Weekly Timetable</h2>
-      <p class="text-muted mb-0">
+      <h2 class="h4 fw-bold ft-title mb-1">Faculty Weekly Timetable</h2>
+      <p class="ft-subtitle mb-0">
         <strong>{{ faculty.name }}</strong> — Emp ID: {{ faculty.id }}
       </p>
     </div>
@@ -207,16 +268,14 @@
         <tr>
           <td>{{ day }}</td>
 
-          {% for p in period_timings.keys() %}
-          {% set slot = schedule[day][p] %}
+          {% for p in period_timings.keys() %} {% set slot = schedule[day][p] %}
           {% if slot == 'Lunch' %}
           <td class="slot-lunch">Lunch</td>
           {% elif slot == 'Free' %}
           <td class="slot-free">Free</td>
           {% else %}
           <td class="slot-occupied">{{ slot }}</td>
-          {% endif %}
-          {% endfor %}
+          {% endif %} {% endfor %}
         </tr>
         {% endfor %}
       </tbody>

@@ -1,40 +1,190 @@
-{% extends 'base.html' %} {% block content %}
-<div class="row justify-content-center mt-4">
-  <div class="col-md-5">
-    <div class="card shadow-sm">
-      <div class="card-body p-4">
-        <h3 class="card-title mb-3">Coordinator Login</h3>
-        <p class="text-muted small">
-          Availability Search and Class Locator are open to everyone. Log in
-          only to import or update Excel timetables.
-        </p>
-        <form method="POST">
-          <input type="hidden" name="next" value="{{ next_url }}" />
-          <div class="mb-3">
-            <label for="username" class="form-label">Username</label>
-            <input
-              type="text"
-              name="username"
-              id="username"
-              class="form-control"
-              required
-              autofocus
-            />
-          </div>
-          <div class="mb-3">
-            <label for="password" class="form-label">Password</label>
-            <input
-              type="password"
-              name="password"
-              id="password"
-              class="form-control"
-              required
-            />
-          </div>
-          <button type="submit" class="btn btn-primary w-100">Login</button>
-        </form>
+{% extends 'base.html' %} {% block title %}Coordinator Login – CSE Timetable{%
+endblock %} {% block content %}
+<style>
+  .login-shell {
+    max-width: 440px;
+    margin: 1.5rem auto 2rem;
+  }
+
+  .login-icon-badge {
+    width: 54px;
+    height: 54px;
+    border-radius: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.35rem;
+    color: var(--lumina-primary, #2563eb);
+    background-color: var(--lumina-primary-soft, rgba(37, 99, 235, 0.1));
+    border: 1px solid var(--lumina-primary-border, rgba(37, 99, 235, 0.25));
+    margin-bottom: 1rem;
+  }
+
+  .login-notice {
+    background-color: var(--lumina-surface-subtle, #f1f5f9);
+    border: 1px solid var(--lumina-border, rgba(15, 23, 42, 0.1));
+    border-radius: 12px;
+    padding: 0.7rem 0.9rem;
+    font-size: 0.83rem;
+    color: var(--lumina-text-secondary, #334155);
+    line-height: 1.45;
+  }
+
+  .login-input-wrap {
+    position: relative;
+  }
+
+  .login-input-icon {
+    position: absolute;
+    left: 0.85rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--lumina-text-muted, #64748b);
+    font-size: 0.9rem;
+    pointer-events: none;
+  }
+
+  .login-input-wrap .form-control {
+    padding-left: 2.4rem;
+  }
+
+  .login-input-wrap .form-control.has-toggle {
+    padding-right: 2.6rem;
+  }
+
+  .login-pw-toggle {
+    position: absolute;
+    right: 0.5rem;
+    top: 50%;
+    transform: translateY(-50%);
+    border: none;
+    background: transparent;
+    color: var(--lumina-text-muted, #64748b);
+    padding: 0.35rem 0.5rem;
+    border-radius: 8px;
+    cursor: pointer;
+    transition:
+      color 0.18s ease,
+      background-color 0.18s ease;
+  }
+
+  .login-pw-toggle:hover {
+    color: var(--lumina-primary, #2563eb);
+    background-color: var(--lumina-primary-soft, rgba(37, 99, 235, 0.1));
+  }
+</style>
+
+<div class="login-shell animate-fade-up">
+  <div class="card p-4 p-sm-5">
+    <div class="text-center mb-3">
+      <div class="login-icon-badge">
+        <i class="fa-solid fa-shield-halved"></i>
       </div>
+      <h3 class="fw-bold lumina-heading mb-1">Coordinator Login</h3>
+      <p class="text-muted small mb-0">
+        CSE Department Timetable Administration
+      </p>
     </div>
+
+    <div class="login-notice d-flex align-items-start gap-2 mb-4">
+      <i class="fa-solid fa-circle-info text-primary mt-1"></i>
+      <span>
+        Availability Search and Class Locator are open to everyone. Log in only
+        to import or update Excel timetables.
+      </span>
+    </div>
+
+    <form id="coordinatorLoginForm" method="POST">
+      <input type="hidden" name="next" value="{{ next_url }}" />
+
+      <div class="mb-3">
+        <label
+          for="username"
+          class="form-label fw-semibold small text-muted mb-1"
+        >
+          Username
+        </label>
+        <div class="login-input-wrap">
+          <i class="fa-regular fa-user login-input-icon"></i>
+          <input
+            type="text"
+            name="username"
+            id="username"
+            class="form-control"
+            placeholder="Enter coordinator username"
+            autocomplete="username"
+            required
+            autofocus
+          />
+        </div>
+      </div>
+
+      <div class="mb-4">
+        <label
+          for="password"
+          class="form-label fw-semibold small text-muted mb-1"
+        >
+          Password
+        </label>
+        <div class="login-input-wrap">
+          <i class="fa-solid fa-lock login-input-icon"></i>
+          <input
+            type="password"
+            name="password"
+            id="password"
+            class="form-control has-toggle"
+            placeholder="Enter password"
+            autocomplete="current-password"
+            required
+          />
+          <button
+            type="button"
+            id="togglePasswordBtn"
+            class="login-pw-toggle"
+            aria-label="Show or hide password"
+            title="Show / Hide Password"
+          >
+            <i id="togglePasswordIcon" class="fa-regular fa-eye"></i>
+          </button>
+        </div>
+      </div>
+
+      <button
+        id="loginSubmitBtn"
+        type="submit"
+        class="btn btn-primary w-100 py-2"
+      >
+        <i class="fa-solid fa-right-to-bracket me-2"></i>Login
+      </button>
+    </form>
   </div>
 </div>
+
+<script>
+  (function () {
+    const pwInput = document.getElementById("password");
+    const toggleBtn = document.getElementById("togglePasswordBtn");
+    const toggleIcon = document.getElementById("togglePasswordIcon");
+    const form = document.getElementById("coordinatorLoginForm");
+    const submitBtn = document.getElementById("loginSubmitBtn");
+
+    if (toggleBtn && pwInput && toggleIcon) {
+      toggleBtn.addEventListener("click", function () {
+        const isHidden = pwInput.type === "password";
+        pwInput.type = isHidden ? "text" : "password";
+        toggleIcon.className = isHidden
+          ? "fa-regular fa-eye-slash"
+          : "fa-regular fa-eye";
+      });
+    }
+
+    if (form && submitBtn) {
+      form.addEventListener("submit", function () {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML =
+          '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Signing in...';
+      });
+    }
+  })();
+</script>
 {% endblock %}

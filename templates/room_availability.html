@@ -1,13 +1,30 @@
-{% extends 'base.html' %} {% block title %}Room Availability – CSE Timetable{%
-endblock %} {% block content %}
+{% extends 'base.html' %}
+{% block title %}Room Availability – CSE Timetable{% endblock %}
+{% block content %}
 <style>
+  .room-heading {
+    font-family: var(--lumina-font-display, "Plus Jakarta Sans", sans-serif);
+    color: var(--lumina-text, #0f172a);
+  }
+
   .room-kpi {
-    border-radius: 14px;
+    border-radius: 16px;
     padding: 1.25rem 1.5rem;
-    background: rgba(255, 255, 255, 0.94);
-    border: 1px solid rgba(255, 255, 255, 0.8);
-    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+    background: var(--lumina-surface, rgba(255, 255, 255, 0.94));
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--lumina-border, rgba(15, 23, 42, 0.1));
+    box-shadow: var(--lumina-shadow-md, 0 6px 16px rgba(15, 23, 42, 0.06));
+    color: var(--lumina-text, #0f172a);
     height: 100%;
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 0.2s ease,
+      border-color 0.2s ease;
+  }
+
+  .room-kpi:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--lumina-shadow-glow);
   }
 
   .room-kpi .kpi-label {
@@ -15,37 +32,47 @@ endblock %} {% block content %}
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: #64748b;
+    color: var(--lumina-text-muted, #64748b);
   }
 
   .room-kpi .kpi-num {
+    font-family: var(--lumina-font-display, "Plus Jakarta Sans", sans-serif);
     font-size: 2.25rem;
-    font-weight: 700;
+    font-weight: 800;
     line-height: 1.15;
     margin-top: 0.35rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .room-tabs-bar {
+    border-top: 1px solid var(--lumina-border, rgba(15, 23, 42, 0.1));
   }
 
   .room-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     gap: 16px;
   }
 
   .room-tile {
-    background: rgba(255, 255, 255, 0.96);
-    border-radius: 12px;
-    padding: 1rem 1.1rem;
+    background: var(--lumina-surface, rgba(255, 255, 255, 0.96));
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-radius: 14px;
+    padding: 1rem 1.15rem;
     border: 2px solid transparent;
-    box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06);
+    box-shadow: var(--lumina-shadow-sm, 0 4px 10px rgba(15, 23, 42, 0.06));
     transition:
-      transform 0.18s ease,
-      box-shadow 0.18s ease;
+      transform 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 0.18s ease,
+      border-color 0.18s ease;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    min-height: 122px;
+    min-height: 124px;
   }
 
+  /* Light Mode Room Tiles */
   .room-tile.tile-available {
     border-color: #86efac;
     background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%);
@@ -57,23 +84,88 @@ endblock %} {% block content %}
     cursor: pointer;
   }
 
-  .room-tile.tile-occupied:hover {
+  .room-tile.tile-occupied:hover,
+  .room-tile.tile-occupied:focus-visible {
     transform: translateY(-3px);
-    box-shadow: 0 10px 20px rgba(220, 38, 38, 0.14);
+    box-shadow: 0 10px 22px rgba(220, 38, 38, 0.16);
+    outline: none;
   }
 
   .room-code {
+    font-family: var(--lumina-font-display, "Plus Jakarta Sans", sans-serif);
     font-size: 1.2rem;
     font-weight: 700;
-    color: #1e293b;
+    color: #0f172a;
     letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .room-faculty {
+    color: #0f172a;
   }
 
   .room-meta {
     font-size: 0.82rem;
     color: #475569;
     margin-top: 0.45rem;
-    line-height: 1.35;
+    line-height: 1.38;
+  }
+
+  .room-avail-note {
+    color: #15803d;
+  }
+
+  /* Dark Mode Room Tiles */
+  [data-theme="dark"] .room-tile.tile-available {
+    border-color: rgba(74, 222, 128, 0.35);
+    background: linear-gradient(
+      180deg,
+      rgba(15, 23, 42, 0.88) 0%,
+      rgba(20, 83, 45, 0.32) 100%
+    );
+  }
+
+  [data-theme="dark"] .room-tile.tile-occupied {
+    border-color: rgba(248, 113, 113, 0.38);
+    background: linear-gradient(
+      180deg,
+      rgba(15, 23, 42, 0.88) 0%,
+      rgba(127, 29, 29, 0.32) 100%
+    );
+  }
+
+  [data-theme="dark"] .room-tile.tile-occupied:hover,
+  [data-theme="dark"] .room-tile.tile-occupied:focus-visible {
+    box-shadow: 0 12px 24px rgba(239, 68, 68, 0.22);
+  }
+
+  [data-theme="dark"] .room-code {
+    color: #f8fafc;
+  }
+
+  [data-theme="dark"] .room-faculty {
+    color: #f1f5f9;
+  }
+
+  [data-theme="dark"] .room-meta {
+    color: #cbd5e1;
+  }
+
+  [data-theme="dark"] .room-avail-note {
+    color: #86efac;
+  }
+
+  /* Occupancy Modal */
+  .lumina-modal-content {
+    background-color: var(--lumina-surface-solid, #ffffff);
+    color: var(--lumina-text, #0f172a);
+    border: 1px solid var(--lumina-border-strong, rgba(15, 23, 42, 0.14));
+    border-radius: 16px;
+    overflow: hidden;
+  }
+
+  .lumina-modal-footer {
+    border-top: 1px solid var(--lumina-border, rgba(15, 23, 42, 0.1));
   }
 
   .detail-grid {
@@ -85,17 +177,20 @@ endblock %} {% block content %}
 
   .detail-label {
     font-weight: 600;
-    color: #64748b;
+    color: var(--lumina-text-muted, #64748b);
   }
 
   .detail-val {
     font-weight: 500;
-    color: #0f172a;
+    color: var(--lumina-text, #0f172a);
+  }
+
+  .detail-divider {
+    border-top: 1px solid var(--lumina-border, rgba(15, 23, 42, 0.12));
   }
 </style>
 
-{% set selected_timing = period_timings.get(req_period|int, 'Period ' ~
-req_period) %}
+{% set selected_timing = period_timings.get(req_period|int, 'Period ' ~ req_period) %}
 
 <div
   id="roomDataStore"
@@ -104,174 +199,176 @@ req_period) %}
   hidden
 ></div>
 
-<div
-  class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3"
->
-  <div>
-    <h2 class="mb-1 fw-bold">Room Availability</h2>
-    <p class="text-muted mb-0">
-      Classroom occupancy across CSE department for
-      <strong>{{ req_day }}</strong> ({{ selected_timing }})
-    </p>
+<div class="animate-fade-up">
+  <div
+    class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3"
+  >
+    <div>
+      <h2 class="mb-1 fw-bold room-heading">Room Availability</h2>
+      <p class="text-muted mb-0">
+        Classroom occupancy across CSE department for
+        <strong>{{ req_day }}</strong> ({{ selected_timing }})
+      </p>
+    </div>
   </div>
-</div>
 
-<!-- Dashboard Summary Cards -->
-<div class="row g-3 mb-4">
-  <div class="col-md-4">
-    <div class="room-kpi border-start border-primary border-4">
-      <div class="d-flex justify-content-between align-items-center">
-        <span class="kpi-label">Total Unique Classrooms</span>
-        <i class="fa-solid fa-door-open text-primary fs-5"></i>
+  <!-- Dashboard Summary Cards -->
+  <div class="row g-3 mb-4">
+    <div class="col-md-4">
+      <div class="room-kpi border-start border-primary border-4">
+        <div class="d-flex justify-content-between align-items-center">
+          <span class="kpi-label">Total Unique Classrooms</span>
+          <i class="fa-solid fa-door-open text-primary fs-5"></i>
+        </div>
+        <div class="kpi-num text-primary">{{ room_data.total_rooms }}</div>
       </div>
-      <div class="kpi-num text-primary">{{ room_data.total_rooms }}</div>
+    </div>
+    <div class="col-md-4">
+      <div class="room-kpi border-start border-danger border-4">
+        <div class="d-flex justify-content-between align-items-center">
+          <span class="kpi-label">Occupied Rooms</span>
+          <i class="fa-solid fa-chalkboard-user text-danger fs-5"></i>
+        </div>
+        <div class="kpi-num text-danger">{{ room_data.occupied_count }}</div>
+      </div>
+    </div>
+    <div class="col-md-4">
+      <div class="room-kpi border-start border-success border-4">
+        <div class="d-flex justify-content-between align-items-center">
+          <span class="kpi-label">Available Rooms</span>
+          <i class="fa-solid fa-circle-check text-success fs-5"></i>
+        </div>
+        <div class="kpi-num text-success">{{ room_data.available_count }}</div>
+      </div>
     </div>
   </div>
-  <div class="col-md-4">
-    <div class="room-kpi border-start border-danger border-4">
-      <div class="d-flex justify-content-between align-items-center">
-        <span class="kpi-label">Occupied Rooms</span>
-        <i class="fa-solid fa-chalkboard-user text-danger fs-5"></i>
-      </div>
-      <div class="kpi-num text-danger">{{ room_data.occupied_count }}</div>
-    </div>
-  </div>
-  <div class="col-md-4">
-    <div class="room-kpi border-start border-success border-4">
-      <div class="d-flex justify-content-between align-items-center">
-        <span class="kpi-label">Available Rooms</span>
-        <i class="fa-solid fa-circle-check text-success fs-5"></i>
-      </div>
-      <div class="kpi-num text-success">{{ room_data.available_count }}</div>
-    </div>
-  </div>
-</div>
 
-<!-- Filter Bar -->
-<div class="card p-3 mb-4">
-  <form method="POST" class="row g-3 align-items-end">
-    <div class="col-md-3 col-sm-6">
-      <label class="form-label fw-semibold small text-muted mb-1">
-        Day of Week
-      </label>
-      <select name="day" class="form-select" required>
-        {% for d in days %} {% if req_day == d %}
-        <option value="{{ d }}" selected>{{ d }}</option>
-        {% else %}
-        <option value="{{ d }}">{{ d }}</option>
-        {% endif %} {% endfor %}
-      </select>
-    </div>
-    <div class="col-md-4 col-sm-6">
-      <label class="form-label fw-semibold small text-muted mb-1">
-        Time Slot
-      </label>
-      <select name="period" class="form-select" required>
-        {% for p, timing in period_timings.items() %} {% if req_period|int ==
-        p|int %}
-        <option value="{{ p }}" selected>{{ timing }}</option>
-        {% else %}
-        <option value="{{ p }}">{{ timing }}</option>
-        {% endif %} {% endfor %}
-      </select>
-    </div>
-    <div class="col-md-2 col-sm-4">
-      <button type="submit" class="btn btn-primary w-100">
-        <i class="fa-solid fa-magnifying-glass me-1"></i> Check
+  <!-- Filter Bar -->
+  <div class="card p-3 p-md-4 mb-4">
+    <form method="POST" class="row g-3 align-items-end">
+      <div class="col-md-3 col-sm-6">
+        <label class="form-label fw-semibold small text-muted mb-1">
+          Day of Week
+        </label>
+        <select name="day" class="form-select" required>
+          {% for d in days %}
+          <option value="{{ d }}" {{ 'selected' if req_day == d else '' }}>
+            {{ d }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-4 col-sm-6">
+        <label class="form-label fw-semibold small text-muted mb-1">
+          Time Slot
+        </label>
+        <select name="period" class="form-select" required>
+          {% for p, timing in period_timings.items() %}
+          <option value="{{ p }}" {{ 'selected' if req_period|int == p|int else '' }}>
+            {{ timing }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2 col-sm-4">
+        <button type="submit" class="btn btn-primary w-100">
+          <i class="fa-solid fa-magnifying-glass me-1"></i> Check
+        </button>
+      </div>
+      <div class="col-md-3 col-sm-8">
+        <label class="form-label fw-semibold small text-muted mb-1">
+          Filter Room Number
+        </label>
+        <input
+          type="text"
+          id="roomSearchInput"
+          class="form-control"
+          placeholder="e.g. JWB 107 or RB"
+        />
+      </div>
+    </form>
+
+    <!-- Status View Tabs -->
+    <div class="d-flex flex-wrap gap-2 mt-3 pt-3 room-tabs-bar">
+      <button
+        type="button"
+        class="btn btn-sm btn-primary filter-tab active"
+        data-filter="all"
+      >
+        All Rooms ({{ room_data.total_rooms }})
+      </button>
+      <button
+        type="button"
+        class="btn btn-sm btn-outline-success filter-tab"
+        data-filter="AVAILABLE"
+      >
+        Available Only ({{ room_data.available_count }})
+      </button>
+      <button
+        type="button"
+        class="btn btn-sm btn-outline-danger filter-tab"
+        data-filter="OCCUPIED"
+      >
+        Occupied Only ({{ room_data.occupied_count }})
       </button>
     </div>
-    <div class="col-md-3 col-sm-8">
-      <label class="form-label fw-semibold small text-muted mb-1">
-        Filter Room Number
-      </label>
-      <input
-        type="text"
-        id="roomSearchInput"
-        class="form-control"
-        placeholder="e.g. JWB 107 or RB"
-      />
-    </div>
-  </form>
-
-  <!-- Status View Tabs -->
-  <div class="d-flex flex-wrap gap-2 mt-3 pt-3 border-top">
-    <button
-      type="button"
-      class="btn btn-sm btn-dark filter-tab active"
-      data-filter="all"
-    >
-      All Rooms ({{ room_data.total_rooms }})
-    </button>
-    <button
-      type="button"
-      class="btn btn-sm btn-outline-success filter-tab"
-      data-filter="AVAILABLE"
-    >
-      Available Only ({{ room_data.available_count }})
-    </button>
-    <button
-      type="button"
-      class="btn btn-sm btn-outline-danger filter-tab"
-      data-filter="OCCUPIED"
-    >
-      Occupied Only ({{ room_data.occupied_count }})
-    </button>
   </div>
-</div>
 
-<!-- Room Grid -->
-{% if room_data.rooms|length > 0 %}
-<div class="room-grid" id="roomGrid">
-  {% for r in room_data.rooms %} {% if r.is_occupied %}
-  <div
-    class="room-tile tile-occupied"
-    data-status="{{ r.status }}"
-    data-room="{{ r.room }}"
-    role="button"
-    tabindex="0"
-    title="Click to view occupancy details for {{ r.room }}"
-  >
-    <div class="d-flex justify-content-between align-items-start gap-2">
-      <span class="room-code">{{ r.room }}</span>
-      <span class="badge bg-danger">OCCUPIED</span>
-    </div>
-    {% set first = r.allocations[0] %}
-    <div class="room-meta">
-      <div class="fw-semibold text-dark text-truncate">
-        {{ first.faculty_name }}
+  <!-- Room Grid -->
+  {% if room_data.rooms|length > 0 %}
+  <div class="room-grid" id="roomGrid">
+    {% for r in room_data.rooms %}
+      {% if r.is_occupied %}
+      <div
+        class="room-tile tile-occupied"
+        data-status="{{ r.status }}"
+        data-room="{{ r.room }}"
+        role="button"
+        tabindex="0"
+        title="Click to view occupancy details for {{ r.room }}"
+      >
+        <div class="d-flex justify-content-between align-items-start gap-2">
+          <span class="room-code">{{ r.room }}</span>
+          <span class="badge bg-danger">OCCUPIED</span>
+        </div>
+        {% set first = r.allocations[0] %}
+        <div class="room-meta">
+          <div class="fw-semibold room-faculty text-truncate">
+            {{ first.faculty_name }}
+          </div>
+          <div>
+            {{ first.semester }} • {{ first.stream }} • {{ first.timetable }}
+          </div>
+          {% if r.allocations|length > 1 %}
+          <div class="text-danger fw-semibold small mt-1">
+            +{{ r.allocations|length - 1 }} more faculty
+          </div>
+          {% endif %}
+        </div>
       </div>
-      <div>
-        {{ first.semester }} &bull; {{ first.stream }} &bull; {{ first.timetable
-        }}
-      </div>
-      {% if r.allocations|length > 1 %}
-      <div class="text-danger fw-semibold small mt-1">
-        +{{ r.allocations|length - 1 }} more faculty
+      {% else %}
+      <div
+        class="room-tile tile-available"
+        data-status="{{ r.status }}"
+        data-room="{{ r.room }}"
+      >
+        <div class="d-flex justify-content-between align-items-start gap-2">
+          <span class="room-code">{{ r.room }}</span>
+          <span class="badge bg-success">AVAILABLE</span>
+        </div>
+        <div class="room-meta room-avail-note fw-medium">
+          Free for classes, meetings, or exams
+        </div>
       </div>
       {% endif %}
-    </div>
+    {% endfor %}
   </div>
   {% else %}
-  <div
-    class="room-tile tile-available"
-    data-status="{{ r.status }}"
-    data-room="{{ r.room }}"
-  >
-    <div class="d-flex justify-content-between align-items-start gap-2">
-      <span class="room-code">{{ r.room }}</span>
-      <span class="badge bg-success">AVAILABLE</span>
-    </div>
-    <div class="room-meta text-success fw-medium">
-      Free for classes, meetings, or exams
-    </div>
+  <div class="alert alert-warning lumina-alert">
+    No valid classroom allocations were found in the imported timetable data yet.
   </div>
-  {% endif %} {% endfor %}
+  {% endif %}
 </div>
-{% else %}
-<div class="alert alert-warning">
-  No valid classroom allocations were found in the imported timetable data yet.
-</div>
-{% endif %}
 
 <!-- Occupied Room Details Modal -->
 <div
@@ -282,8 +379,8 @@ req_period) %}
   aria-hidden="true"
 >
   <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content border-0 shadow">
-      <div class="modal-header bg-danger text-white">
+    <div class="modal-content lumina-modal-content shadow">
+      <div class="modal-header bg-danger text-white border-0">
         <h5 class="modal-title fw-bold" id="occupiedRoomModalLabel">
           <i class="fa-solid fa-door-closed me-2"></i>Room Occupancy Details
         </h5>
@@ -295,7 +392,7 @@ req_period) %}
         ></button>
       </div>
       <div class="modal-body" id="occupiedRoomModalBody"></div>
-      <div class="modal-footer">
+      <div class="modal-footer lumina-modal-footer">
         <button
           type="button"
           class="btn btn-secondary btn-sm"
@@ -329,12 +426,12 @@ req_period) %}
     if (!roomObj || !roomObj.is_occupied) return;
 
     document.getElementById("occupiedRoomModalLabel").innerHTML =
-      `<i class="fa-solid fa-door-closed me-2"></i>${escapeHtml(roomCode)} &mdash; Occupied`;
+      `<i class="fa-solid fa-door-closed me-2"></i>${escapeHtml(roomCode)} — Occupied`;
 
     const html = roomObj.allocations
       .map(
         (alloc, idx) => `
-          <div class="${idx > 0 ? "pt-3 mt-3 border-top" : ""}">
+          <div class="${idx > 0 ? "pt-3 mt-3 detail-divider" : ""}">
             <div class="detail-grid">
               <div class="detail-label">Room Number</div>
               <div class="detail-val fw-bold">${escapeHtml(alloc.room)}</div>
@@ -413,20 +510,20 @@ req_period) %}
   filterTabs.forEach((btn) => {
     btn.addEventListener("click", () => {
       filterTabs.forEach((b) => {
-        b.classList.remove("active", "btn-dark", "btn-success", "btn-danger");
+        b.classList.remove("active", "btn-primary", "btn-success", "btn-danger");
         const f = b.getAttribute("data-filter");
-        if (f === "all") b.classList.add("btn-outline-dark");
+        if (f === "all") b.classList.add("btn-outline-primary");
         if (f === "AVAILABLE") b.classList.add("btn-outline-success");
         if (f === "OCCUPIED") b.classList.add("btn-outline-danger");
       });
 
       activeStatusFilter = btn.getAttribute("data-filter");
       btn.classList.remove(
-        "btn-outline-dark",
+        "btn-outline-primary",
         "btn-outline-success",
         "btn-outline-danger",
       );
-      if (activeStatusFilter === "all") btn.classList.add("btn-dark", "active");
+      if (activeStatusFilter === "all") btn.classList.add("btn-primary", "active");
       if (activeStatusFilter === "AVAILABLE")
         btn.classList.add("btn-success", "active");
       if (activeStatusFilter === "OCCUPIED")

@@ -268,7 +268,7 @@ def dashboard():
 
 
 # --------------------------------------------------
-# IMPORT EXCEL (Supports 16+1 Combined Workbook)
+# IMPORT EXCEL (Supports Combined & Single-Sheet Workbooks)
 # --------------------------------------------------
 
 @app.route("/import", methods=["GET", "POST"])
@@ -304,7 +304,7 @@ def import_excel():
                 overall_success = True
 
                 if safe_name.lower().endswith(".xlsx"):
-                    # 1. Extract and import the +1 faculty sheet (if present)
+                    # 1. Extract and import strictly the 'Faculty Timetables' sheet (if present)
                     faculty_sheets = extract_faculty_only_workbook(
                         filepath,
                         faculty_only_path
@@ -317,17 +317,24 @@ def import_excel():
                         overall_success = overall_success and fac_success
                         messages.append(fac_msg)
 
-                    # 2. Import all 16 class timetable sheets (if present)
+                    # 2. Upsert any class timetable sheets matched by sheet_name (if present)
                     class_result = import_class_workbook_from_path(filepath)
                     if class_result["sheets"]:
                         messages.append(
-                            f"Imported {len(class_result['sheets'])} class timetable sheet(s)."
+                            f"Updated {len(class_result['sheets'])} class timetable sheet(s): "
+                            f"{', '.join(class_result['sheets'])}."
+                        )
+
+                    if class_result.get("ignored_sheets"):
+                        messages.append(
+                            f"Ignored {len(class_result['ignored_sheets'])} unrecognized sheet(s): "
+                            f"{', '.join(class_result['ignored_sheets'])}."
                         )
 
                     if not faculty_sheets and not class_result["sheets"]:
                         overall_success = False
                         messages.append(
-                            "No valid faculty or class timetable sheets found in workbook."
+                            "No valid 'Faculty Timetables' or class timetable sheets found in workbook."
                         )
                 else:
                     # Legacy .xls file: run existing faculty importer directly

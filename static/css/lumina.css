@@ -1,0 +1,488 @@
+/* ==========================================================================
+   LuminaUI Design System — CSE Timetable Coordinator
+   Supports Luminous Light ([data-theme="light"]) & Obsidian Dark ([data-theme="dark"])
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  --lumina-font-sans:
+    "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --lumina-font-display: "Plus Jakarta Sans", "Inter", sans-serif;
+
+  /* Canvas & Ambient Light Mesh */
+  --lumina-bg: #f8fafc;
+  --lumina-bg-mesh:
+    radial-gradient(at 0% 0%, rgba(186, 230, 253, 0.55) 0px, transparent 48%),
+    radial-gradient(at 100% 0%, rgba(221, 214, 254, 0.5) 0px, transparent 46%),
+    radial-gradient(at 85% 95%, rgba(187, 247, 208, 0.4) 0px, transparent 45%);
+
+  /* Glass & Elevated Surfaces */
+  --lumina-surface: rgba(255, 255, 255, 0.86);
+  --lumina-surface-solid: #ffffff;
+  --lumina-surface-subtle: #f1f5f9;
+  --lumina-surface-hover: rgba(241, 245, 249, 0.9);
+  --lumina-nav-bg: rgba(255, 255, 255, 0.82);
+
+  /* Borders & Specular Highlights */
+  --lumina-border: rgba(15, 23, 42, 0.09);
+  --lumina-border-strong: rgba(15, 23, 42, 0.16);
+  --lumina-specular: inset 0 1px 0 0 rgba(255, 255, 255, 0.92);
+
+  /* Typography Colors */
+  --lumina-text: #0f172a;
+  --lumina-text-secondary: #334155;
+  --lumina-text-muted: #64748b;
+
+  /* Brand & Interactive Accents */
+  --lumina-primary: #2563eb;
+  --lumina-primary-hover: #1d4ed8;
+  --lumina-primary-soft: rgba(37, 99, 235, 0.1);
+  --lumina-primary-border: rgba(37, 99, 235, 0.24);
+  --lumina-accent: #0ea5e9;
+
+  /* Elevation & Focus Rings */
+  --lumina-shadow-sm:
+    0 2px 8px -2px rgba(15, 23, 42, 0.05), 0 1px 3px -1px rgba(15, 23, 42, 0.04);
+  --lumina-shadow-md:
+    0 12px 30px -6px rgba(15, 23, 42, 0.07),
+    0 4px 10px -4px rgba(15, 23, 42, 0.03), var(--lumina-specular);
+  --lumina-shadow-glow: 0 12px 28px -6px rgba(37, 99, 235, 0.18);
+  --lumina-focus-ring: 0 0 0 4px rgba(37, 99, 235, 0.15);
+
+  /* Table Tokens */
+  --lumina-table-head-bg: #1e293b;
+  --lumina-table-head-text: #f8fafc;
+  --lumina-table-stripe: rgba(248, 250, 252, 0.85);
+}
+
+[data-theme="dark"] {
+  /* Obsidian Canvas & Ambient Glow */
+  --lumina-bg: #070b14;
+  --lumina-bg-mesh:
+    radial-gradient(at 0% 0%, rgba(37, 99, 235, 0.18) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(124, 58, 237, 0.15) 0px, transparent 48%),
+    radial-gradient(at 80% 100%, rgba(14, 165, 233, 0.12) 0px, transparent 45%);
+
+  /* Dark Frosted Surfaces */
+  --lumina-surface: rgba(15, 23, 42, 0.78);
+  --lumina-surface-solid: #0f172a;
+  --lumina-surface-subtle: #1e293b;
+  --lumina-surface-hover: rgba(30, 41, 59, 0.85);
+  --lumina-nav-bg: rgba(11, 17, 30, 0.82);
+
+  /* Dark Borders & Top Edge Rim Light */
+  --lumina-border: rgba(148, 163, 184, 0.14);
+  --lumina-border-strong: rgba(148, 163, 184, 0.24);
+  --lumina-specular: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+
+  /* Dark Typography */
+  --lumina-text: #f1f5f9;
+  --lumina-text-secondary: #cbd5e1;
+  --lumina-text-muted: #94a3b8;
+
+  /* Luminous Blue Accents */
+  --lumina-primary: #3b82f6;
+  --lumina-primary-hover: #60a5fa;
+  --lumina-primary-soft: rgba(59, 130, 246, 0.16);
+  --lumina-primary-border: rgba(96, 165, 250, 0.3);
+  --lumina-accent: #38bdf8;
+
+  /* Dark Elevation */
+  --lumina-shadow-sm: 0 2px 10px -2px rgba(0, 0, 0, 0.45);
+  --lumina-shadow-md:
+    0 16px 36px -6px rgba(0, 0, 0, 0.55), 0 4px 12px -2px rgba(0, 0, 0, 0.35),
+    var(--lumina-specular);
+  --lumina-shadow-glow: 0 14px 32px -6px rgba(59, 130, 246, 0.28);
+  --lumina-focus-ring: 0 0 0 4px rgba(59, 130, 246, 0.25);
+
+  /* Dark Table Tokens */
+  --lumina-table-head-bg: #1e293b;
+  --lumina-table-head-text: #f1f5f9;
+  --lumina-table-stripe: rgba(30, 41, 59, 0.45);
+}
+
+/* --------------------------------------------------------------------------
+   Base Layout & Typography
+   -------------------------------------------------------------------------- */
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+body {
+  font-family: var(--lumina-font-sans);
+  background-color: var(--lumina-bg);
+  background-image: var(--lumina-bg-mesh);
+  background-attachment: fixed;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  color: var(--lumina-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition:
+    background-color 0.25s ease,
+    color 0.2s ease;
+}
+
+.main-content {
+  flex: 1 0 auto;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+.page-title,
+.lumina-heading {
+  font-family: var(--lumina-font-display);
+  color: var(--lumina-text);
+  letter-spacing: -0.02em;
+}
+
+.page-title {
+  font-weight: 700;
+  font-size: clamp(1.35rem, 3vw, 1.95rem);
+  margin-bottom: 1.5rem;
+}
+
+.tabular-nums,
+table td,
+table th,
+.badge {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------------------
+   Lumina Frosted Navbar
+   -------------------------------------------------------------------------- */
+.lumina-navbar {
+  background: var(--lumina-nav-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--lumina-border);
+  box-shadow: var(--lumina-shadow-sm);
+  transition:
+    background-color 0.25s ease,
+    border-color 0.25s ease;
+  z-index: 1030;
+}
+
+.lumina-brand {
+  font-family: var(--lumina-font-display);
+  font-weight: 700;
+  font-size: 1.15rem;
+  letter-spacing: -0.03em;
+  color: var(--lumina-text) !important;
+  padding: 0.3rem 0.6rem;
+  border-radius: 10px;
+  transition:
+    background-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.lumina-brand:hover {
+  background-color: var(--lumina-primary-soft);
+}
+
+.lumina-brand-logo {
+  border-radius: 7px;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.2);
+}
+
+.lumina-navbar .nav-link {
+  font-weight: 500;
+  font-size: 0.915rem;
+  color: var(--lumina-text-secondary) !important;
+  padding: 0.45rem 0.85rem !important;
+  border-radius: 999px;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.lumina-navbar .nav-link:hover {
+  color: var(--lumina-primary) !important;
+  background-color: var(--lumina-primary-soft);
+}
+
+.lumina-navbar .nav-link.active {
+  color: var(--lumina-primary) !important;
+  background-color: var(--lumina-primary-soft);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--lumina-primary-border);
+}
+
+.lumina-navbar .navbar-toggler {
+  border: 1px solid var(--lumina-border-strong);
+  border-radius: 10px;
+  padding: 0.4rem 0.65rem;
+  color: var(--lumina-text);
+}
+
+.lumina-navbar .navbar-toggler:focus {
+  box-shadow: var(--lumina-focus-ring);
+}
+
+[data-theme="dark"] .lumina-navbar .navbar-toggler-icon {
+  filter: invert(1) brightness(1.8);
+}
+
+@media (max-width: 991.98px) {
+  .lumina-navbar .navbar-collapse {
+    padding-top: 0.75rem;
+    padding-bottom: 0.5rem;
+    border-top: 1px solid var(--lumina-border);
+    margin-top: 0.65rem;
+  }
+
+  .lumina-navbar .nav-link {
+    border-radius: 10px;
+  }
+}
+
+/* Theme Toggle Pill */
+.lumina-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--lumina-text-secondary);
+  background-color: var(--lumina-surface-subtle);
+  border: 1px solid var(--lumina-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.lumina-theme-toggle:hover {
+  color: var(--lumina-primary);
+  border-color: var(--lumina-primary-border);
+  background-color: var(--lumina-primary-soft);
+}
+
+.lumina-theme-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--lumina-focus-ring);
+}
+
+.lumina-user-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--lumina-text-secondary);
+  background-color: var(--lumina-surface-subtle);
+  border: 1px solid var(--lumina-border);
+  border-radius: 999px;
+}
+
+/* --------------------------------------------------------------------------
+   Lumina Glass Cards & Containers
+   -------------------------------------------------------------------------- */
+.card,
+.lumina-card,
+.glass-panel {
+  background: var(--lumina-surface) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--lumina-text);
+  border: 1px solid var(--lumina-border) !important;
+  border-radius: 16px;
+  box-shadow: var(--lumina-shadow-md);
+  transition:
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.lumina-card-interactive:hover {
+  transform: translateY(-3px);
+  border-color: var(--lumina-primary-border) !important;
+  box-shadow: var(--lumina-shadow-glow);
+}
+
+/* --------------------------------------------------------------------------
+   Tables & Data Grids
+   -------------------------------------------------------------------------- */
+.table-responsive {
+  width: 100%;
+  background: var(--lumina-surface);
+  border: 1px solid var(--lumina-border);
+  border-radius: 14px;
+  box-shadow: var(--lumina-shadow-sm);
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  color: var(--lumina-text);
+  margin-bottom: 0;
+  border-color: var(--lumina-border);
+}
+
+.table > thead > tr > th {
+  background-color: var(--lumina-table-head-bg);
+  color: var(--lumina-table-head-text);
+  font-family: var(--lumina-font-display);
+  font-weight: 600;
+  font-size: 0.84rem;
+  letter-spacing: 0.01em;
+  border-bottom: none;
+  padding: 0.8rem 0.9rem;
+}
+
+.table > tbody > tr > td {
+  padding: 0.75rem 0.9rem;
+  border-color: var(--lumina-border);
+  color: var(--lumina-text);
+  background-color: transparent;
+}
+
+.table-striped > tbody > tr:nth-of-type(odd) > * {
+  background-color: var(--lumina-table-stripe);
+  color: var(--lumina-text);
+}
+
+.table > tbody > tr:hover > * {
+  background-color: var(--lumina-primary-soft);
+}
+
+/* --------------------------------------------------------------------------
+   Form Controls & Buttons
+   -------------------------------------------------------------------------- */
+.form-control,
+.form-select {
+  background-color: var(--lumina-surface-solid);
+  color: var(--lumina-text);
+  border: 1px solid var(--lumina-border-strong);
+  border-radius: 10px;
+  padding: 0.52rem 0.85rem;
+  font-size: 0.93rem;
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    background-color 0.2s ease;
+}
+
+.form-control:focus,
+.form-select:focus {
+  background-color: var(--lumina-surface-solid);
+  color: var(--lumina-text);
+  border-color: var(--lumina-primary);
+  box-shadow: var(--lumina-focus-ring);
+}
+
+.btn {
+  font-weight: 600;
+  border-radius: 10px;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-primary {
+  background-color: var(--lumina-primary);
+  border-color: var(--lumina-primary);
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+}
+
+.btn-primary:hover,
+.btn-primary:focus {
+  background-color: var(--lumina-primary-hover);
+  border-color: var(--lumina-primary-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(37, 99, 235, 0.3);
+}
+
+.btn-primary:active {
+  transform: translateY(0);
+}
+
+/* --------------------------------------------------------------------------
+   Flash Alerts & Animations
+   -------------------------------------------------------------------------- */
+.lumina-alert {
+  border-radius: 14px;
+  border: 1px solid var(--lumina-border);
+  box-shadow: var(--lumina-shadow-md);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeInUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  opacity: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Lumina Frosted Footer
+   -------------------------------------------------------------------------- */
+.lumina-footer {
+  background: var(--lumina-nav-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--lumina-text-muted);
+  font-size: 0.85rem;
+  line-height: 1.6;
+  border-top: 1px solid var(--lumina-border);
+  flex-shrink: 0;
+  transition:
+    background-color 0.25s ease,
+    border-color 0.25s ease;
+}
+
+.lumina-footer-brand {
+  color: var(--lumina-text);
+  font-family: var(--lumina-font-display);
+  font-weight: 600;
+}
+
+/* Dark Mode Overrides for Bootstrap Light/Dark Utilities */
+[data-theme="dark"] .text-dark {
+  color: var(--lumina-text) !important;
+}
+
+[data-theme="dark"] .text-muted,
+[data-theme="dark"] .text-secondary {
+  color: var(--lumina-text-muted) !important;
+}
+
+[data-theme="dark"] .bg-white,
+[data-theme="dark"] .bg-light {
+  background-color: var(--lumina-surface-solid) !important;
+  color: var(--lumina-text) !important;
+  border-color: var(--lumina-border) !important;
+}
+
+/* --------------------------------------------------------------------------
+   Print Mode (Always Crisp Light Paper Output)
+   -------------------------------------------------------------------------- */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  nav,
+  footer,
+  .lumina-navbar,
+  .lumina-footer,
+  .no-print {
+    display: none !important;
+  }
+}

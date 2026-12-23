@@ -7,6 +7,7 @@ from flask import Blueprint, jsonify, render_template, url_for
 
 class_timetable_bp = Blueprint("class_timetable", __name__)
 
+FACULTY_SHEET_NAME = "Faculty Timetables"
 SUBJECT_LTP_RE = re.compile(r"^(.*?)\s*\((\d+)\s*-\s*(\d+)\s*-\s*(\d+)\)$")
 FACULTY_DAY_RE = re.compile(r"\(([A-Za-z]+)\)\s*$")
 FACULTY_ID_RE = re.compile(r"^(\d+)\s*-\s*(.+)$")
@@ -41,11 +42,20 @@ def _clean_text(value) -> str:
     return " ".join(str(value).split()).strip()
 
 
+def is_faculty_sheet(sheet_name: str) -> bool:
+    """
+    Strictly matches only the 'Faculty Timetables' sheet name.
+    """
+    return _clean_text(sheet_name) == FACULTY_SHEET_NAME
+
+
 def is_class_sheet(ws) -> bool:
     """
     Identifies class timetable sheets by checking for 'Room No' in cell A9
-    (Section 2 header), distinguishing them from the master faculty sheet.
+    (Section 2 header), distinguishing them from other tabs.
     """
+    if is_faculty_sheet(ws.title):
+        return False
     if ws.max_row is None or ws.max_row < 10:
         return False
     a1 = _clean_text(ws.cell(row=1, column=1).value).lower()
@@ -62,19 +72,22 @@ def is_class_sheet(ws) -> bool:
 
 def extract_faculty_only_workbook(src_path: str, dst_path: str) -> list:
     """
-    Removes all class timetable sheets from a copy of the workbook and saves
-    only the remaining faculty sheet(s) to `dst_path` for `process_excel`.
-    Returns the list of preserved faculty sheet names.
+    Keeps ONLY the sheet strictly named 'Faculty Timetables' (if present)
+    and deletes all class timetable sheets and unrecognized/scratch sheets
+    before saving `dst_path` for `process_excel`.
     """
     wb = openpyxl.load_workbook(src_path)
-    class_names = [name for name in wb.sheetnames if is_class_sheet(wb[name])]
-    faculty_names = [name for name in wb.sheetnames if name not in class_names]
+    faculty_names = [
+        name for name in wb.sheetnames
+        if is_faculty_sheet(name) and not is_class_sheet(wb[name])
+    ]
 
     if not faculty_names:
         return []
 
-    for name in class_names:
-        del wb[name]
+    for name in list(wb.sheetnames):
+        if name not in faculty_names:
+            del wb[name]
 
     wb.save(dst_path)
     return faculty_names
@@ -315,18 +328,25 @@ def parse_sheet(ws) -> dict:
 
 def parse_workbook(file_source) -> dict:
     """
-    Parses all class timetable sheets in an .xlsx workbook.
-    Non-class sheets (such as the +1 master faculty sheet) are skipped silently.
+    Classifies and parses sheets in an .xlsx workbook:
+    - Sheets matching `is_class_sheet()` are parsed as class timetables.
+    - Sheets strictly named 'Faculty Timetables' are left for the faculty importer.
+    - All other tabs (notes, scratch, blank sheets) are ignored.
     """
     wb = openpyxl.load_workbook(file_source, data_only=True)
     valid_sheets = []
     warnings = []
-    skipped_non_class = []
+    faculty_sheets = []
+    ignored_sheets = []
 
     for sheet_name in wb.sheetnames:
         ws = wb[sheet_name]
+        if is_faculty_sheet(sheet_name):
+            faculty_sheets.append(sheet_name)
+            continue
+
         if not is_class_sheet(ws):
-            skipped_non_class.append(sheet_name)
+            ignored_sheets.append(sheet_name)
             continue
 
         try:
@@ -338,23 +358,53 @@ def parse_workbook(file_source) -> dict:
     return {
         "valid_sheets": valid_sheets,
         "warnings": warnings,
-        "skipped_non_class": skipped_non_class,
+        "faculty_sheets": faculty_sheets,
+        "ignored_sheets": ignored_sheets,
     }
 
 
 def save_parsed_sheets(valid_sheets: list):
+    """
+    Upserts only the uploaded class timetable sheets matched by `sheet_name`.
+    Existing class timetables not present in this upload stay untouched, and
+    updated sheets retain their original `sheet_order`.
+    """
+    if not valid_sheets:
+        return
+
     conn = _get_db_connection()
     try:
         _ensure_table(conn)
         with conn.cursor() as cur:
-            cur.execute("DELETE FROM class_timetables;")
-            for idx, sheet_data in enumerate(valid_sheets):
+            cur.execute("SELECT sheet_name, sheet_order FROM class_timetables;")
+            existing_order = {
+                row["sheet_name"]: row["sheet_order"]
+                for row in cur.fetchall()
+            }
+            next_order = (
+                max(existing_order.values()) + 1
+                if existing_order
+                else 0
+            )
+
+            for sheet_data in valid_sheets:
+                s_name = sheet_data["sheet_name"]
+                if s_name in existing_order:
+                    order_val = existing_order[s_name]
+                else:
+                    order_val = next_order
+                    next_order += 1
+
                 cur.execute(
                     """
                     INSERT INTO class_timetables (sheet_name, sheet_order, payload, updated_at)
-                    VALUES (%s, %s, %s, CURRENT_TIMESTAMP);
+                    VALUES (%s, %s, %s, CURRENT_TIMESTAMP)
+                    ON CONFLICT (sheet_name) DO UPDATE SET
+                        sheet_order = EXCLUDED.sheet_order,
+                        payload = EXCLUDED.payload,
+                        updated_at = CURRENT_TIMESTAMP;
                     """,
-                    (sheet_data["sheet_name"], idx, Json(sheet_data)),
+                    (s_name, order_val, Json(sheet_data)),
                 )
         conn.commit()
     finally:
@@ -363,8 +413,8 @@ def save_parsed_sheets(valid_sheets: list):
 
 def import_class_workbook_from_path(filepath: str) -> dict:
     """
-    Called by the coordinator `/import` route to parse and store all class
-    timetable sheets from the uploaded `.xlsx` workbook.
+    Called by the coordinator `/import` route to parse and upsert only the
+    class timetable sheets present in the uploaded `.xlsx` workbook.
     """
     parsed_result = parse_workbook(filepath)
     valid_sheets = parsed_result["valid_sheets"]
@@ -374,7 +424,8 @@ def import_class_workbook_from_path(filepath: str) -> dict:
     return {
         "sheets": [s["sheet_name"] for s in valid_sheets],
         "warnings": parsed_result["warnings"],
-        "skipped_non_class": parsed_result["skipped_non_class"],
+        "faculty_sheets": parsed_result["faculty_sheets"],
+        "ignored_sheets": parsed_result["ignored_sheets"],
     }
 
 

@@ -1,10 +1,226 @@
-{% extends 'base.html' %} {% block content %}
-<h2>Import Timetable</h2>
-<form method="POST" enctype="multipart/form-data" class="mt-4">
+{% extends 'base.html' %} {% block title %}Import Timetable – CSE Timetable{%
+endblock %} {% block content %}
+<style>
+  .import-shell {
+    max-width: 680px;
+    margin: 0 auto;
+  }
+
+  .import-dropzone {
+    position: relative;
+    border: 2px dashed var(--lumina-border-strong, rgba(15, 23, 42, 0.2));
+    border-radius: 16px;
+    background-color: var(--lumina-surface-subtle, #f1f5f9);
+    padding: 2.25rem 1.5rem;
+    text-align: center;
+    transition:
+      border-color 0.2s ease,
+      background-color 0.2s ease,
+      box-shadow 0.2s ease,
+      transform 0.2s ease;
+    cursor: pointer;
+  }
+
+  .import-dropzone:hover,
+  .import-dropzone.is-dragover,
+  .import-dropzone:focus-within {
+    border-color: var(--lumina-primary, #2563eb);
+    background-color: var(--lumina-primary-soft, rgba(37, 99, 235, 0.08));
+    box-shadow: var(--lumina-focus-ring, 0 0 0 4px rgba(37, 99, 235, 0.14));
+  }
+
+  .import-dropzone.has-file {
+    border-style: solid;
+    border-color: var(--lumina-primary, #2563eb);
+  }
+
+  .import-file-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 2;
+  }
+
+  .import-icon-badge {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 0.9rem;
+    border-radius: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.45rem;
+    color: var(--lumina-primary, #2563eb);
+    background-color: var(--lumina-primary-soft, rgba(37, 99, 235, 0.12));
+    border: 1px solid var(--lumina-primary-border, rgba(37, 99, 235, 0.25));
+  }
+
+  .import-file-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.85rem;
+    padding: 0.45rem 0.9rem;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--lumina-text, #0f172a);
+    background-color: var(--lumina-surface-solid, #ffffff);
+    border: 1px solid var(--lumina-primary-border, rgba(37, 99, 235, 0.28));
+    box-shadow: var(--lumina-shadow-sm);
+    max-width: 100%;
+  }
+
+  .import-routing-info {
+    border-top: 1px solid var(--lumina-border, rgba(15, 23, 42, 0.1));
+  }
+
+  .import-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.28rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--lumina-text-secondary, #334155);
+    background-color: var(--lumina-surface-subtle, #f1f5f9);
+    border: 1px solid var(--lumina-border, rgba(15, 23, 42, 0.1));
+  }
+</style>
+
+<div class="import-shell animate-fade-up">
   <div class="mb-3">
-    <label for="file" class="form-label">Select Excel File (.xlsx)</label>
-    <input class="form-control" type="file" id="file" name="file" required />
+    <h2 class="fw-bold lumina-heading mb-1">Import Timetable</h2>
+    <p class="text-muted mb-0">
+      Upload a department Excel workbook (<code>.xlsx</code>) to update faculty
+      schedules, room allocations, and class timetables
+    </p>
   </div>
-  <button type="submit" class="btn btn-primary">Upload and Process</button>
-</form>
+
+  <div class="card p-3 p-md-4">
+    <form id="importWorkbookForm" method="POST" enctype="multipart/form-data">
+      <div class="mb-3">
+        <label for="file" class="form-label fw-semibold small text-muted mb-2">
+          Select Excel Workbook (.xlsx)
+        </label>
+
+        <div id="importDropzone" class="import-dropzone">
+          <input
+            class="import-file-input"
+            type="file"
+            id="file"
+            name="file"
+            accept=".xlsx,.xls"
+            required
+          />
+
+          <div class="import-icon-badge">
+            <i class="fa-solid fa-file-excel"></i>
+          </div>
+
+          <div class="fw-bold lumina-heading fs-6 mb-1">
+            Drag & drop your Excel file here, or click to browse
+          </div>
+          <div class="small text-muted">
+            Supports <code>.xlsx</code> workbooks with Class Timetable and
+            Faculty Timetables sheets
+          </div>
+
+          <div id="selectedFileBadge" class="import-file-pill d-none">
+            <i class="fa-solid fa-circle-check text-success"></i>
+            <span id="selectedFileName" class="text-truncate"></span>
+            <span
+              id="selectedFileSize"
+              class="text-muted small tabular-nums"
+            ></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="d-grid mt-3">
+        <button id="uploadSubmitBtn" type="submit" class="btn btn-primary py-2">
+          <i class="fa-solid fa-cloud-arrow-up me-2"></i>Upload and Process
+        </button>
+      </div>
+    </form>
+
+    <div class="import-routing-info mt-4 pt-3">
+      <div class="small fw-semibold text-muted mb-2">
+        Automatic Workbook Sheet Routing:
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <span class="import-tag">
+          <i class="fa-solid fa-table-cells text-primary"></i>
+          <span>Class Sections (Upsert)</span>
+        </span>
+        <span class="import-tag">
+          <i class="fa-solid fa-users text-success"></i>
+          <span>Faculty Timetables</span>
+        </span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    const form = document.getElementById("importWorkbookForm");
+    const dropzone = document.getElementById("importDropzone");
+    const fileInput = document.getElementById("file");
+    const fileBadge = document.getElementById("selectedFileBadge");
+    const fileNameEl = document.getElementById("selectedFileName");
+    const fileSizeEl = document.getElementById("selectedFileSize");
+    const submitBtn = document.getElementById("uploadSubmitBtn");
+
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return "";
+      if (bytes < 1024) return "(" + bytes + " B)";
+      if (bytes < 1024 * 1024) return "(" + (bytes / 1024).toFixed(1) + " KB)";
+      return "(" + (bytes / (1024 * 1024)).toFixed(2) + " MB)";
+    }
+
+    function updateSelectedFile() {
+      const file = fileInput && fileInput.files && fileInput.files[0];
+      if (file) {
+        dropzone.classList.add("has-file");
+        fileNameEl.textContent = file.name;
+        fileSizeEl.textContent = formatBytes(file.size);
+        fileBadge.classList.remove("d-none");
+      } else {
+        dropzone.classList.remove("has-file");
+        fileBadge.classList.add("d-none");
+      }
+    }
+
+    if (fileInput) {
+      fileInput.addEventListener("change", updateSelectedFile);
+    }
+
+    if (dropzone) {
+      ["dragenter", "dragover"].forEach(function (evt) {
+        dropzone.addEventListener(evt, function () {
+          dropzone.classList.add("is-dragover");
+        });
+      });
+
+      ["dragleave", "drop"].forEach(function (evt) {
+        dropzone.addEventListener(evt, function () {
+          dropzone.classList.remove("is-dragover");
+        });
+      });
+    }
+
+    if (form && submitBtn) {
+      form.addEventListener("submit", function () {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML =
+          '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Uploading & Processing...';
+      });
+    }
+  })();
+</script>
 {% endblock %}

@@ -1,189 +1,115 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light" data-bs-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{% block title %}CSE Timetable Coordinator{% endblock %}</title>
-    <!-- Google Fonts -->
+
+    <!-- Prevent Theme Flash Before First Paint -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("lumina-theme");
+          var prefersDark =
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var theme =
+            saved === "dark" || saved === "light"
+              ? saved
+              : prefersDark
+                ? "dark"
+                : "light";
+          document.documentElement.setAttribute("data-theme", theme);
+          document.documentElement.setAttribute("data-bs-theme", theme);
+        } catch (e) {}
+      })();
+    </script>
+
+    <!-- Favicon -->
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
+      rel="icon"
+      type="image/png"
+      href="{{ url_for('static', filename='favicon.png') }}"
+    />
+    <link
+      rel="shortcut icon"
+      type="image/png"
+      href="{{ url_for('static', filename='favicon.png') }}"
+    />
+
+    <!-- Google Fonts: Plus Jakarta Sans + Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
       rel="stylesheet"
     />
+
     <!-- Bootstrap CSS -->
     <link
       href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
       rel="stylesheet"
     />
+
     <!-- FontAwesome for Icons -->
     <link
       rel="stylesheet"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
     />
 
-    <style>
-      :root {
-        --primary-color: #3b82f6;
-        --primary-hover: #2563eb;
-        --bg-gradient: linear-gradient(
-          135deg,
-          #e0f2fe 0%,
-          #ede9fe 35%,
-          #fce7f3 70%,
-          #dcfce7 100%
-        );
-        --text-main: #1e293b;
-        --text-muted: #64748b;
-        --nav-bg: rgba(30, 41, 59, 0.94);
-      }
-
-      html,
-      body {
-        max-width: 100%;
-        overflow-x: hidden;
-      }
-
-      body {
-        font-family: "Inter", sans-serif;
-        background: var(--bg-gradient);
-        background-attachment: fixed;
-        min-height: 100vh;
-        color: var(--text-main);
-        -webkit-font-smoothing: antialiased;
-      }
-
-      /* Keep tables and cards crisp on the pastel gradient */
-      .table {
-        width: 100%;
-        background-color: rgba(255, 255, 255, 0.95);
-        color: var(--text-main);
-        margin-bottom: 0;
-      }
-
-      .table-responsive {
-        width: 100%;
-        background-color: rgba(255, 255, 255, 0.95);
-        border-radius: 12px;
-        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
-      }
-
-      .card {
-        background-color: rgba(255, 255, 255, 0.93);
-        color: var(--text-main);
-        border: 1px solid rgba(255, 255, 255, 0.75);
-        border-radius: 14px;
-        box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
-      }
-
-      /* Modern Glassmorphism Navbar */
-      .navbar-custom {
-        background: var(--nav-bg);
-        backdrop-filter: blur(10px);
-        -webkit-backdrop-filter: blur(10px);
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-        transition: all 0.3s ease;
-      }
-
-      .navbar-brand {
-        font-weight: 700;
-        letter-spacing: -0.5px;
-      }
-
-      .nav-link {
-        font-weight: 500;
-        position: relative;
-        transition: color 0.3s ease;
-        padding-top: 0.55rem;
-        padding-bottom: 0.55rem;
-      }
-
-      @media (min-width: 992px) {
-        .nav-link::after {
-          content: "";
-          position: absolute;
-          width: 0;
-          height: 2px;
-          bottom: 0;
-          left: 50%;
-          background-color: #60a5fa;
-          transition: all 0.3s ease;
-          transform: translateX(-50%);
-        }
-
-        .nav-link:hover::after,
-        .nav-link.active::after {
-          width: 80%;
-        }
-      }
-
-      @media (max-width: 991.98px) {
-        .navbar-collapse {
-          padding-top: 0.75rem;
-          padding-bottom: 0.5rem;
-          border-top: 1px solid rgba(255, 255, 255, 0.12);
-          margin-top: 0.65rem;
-        }
-
-        .nav-link.active {
-          color: #93c5fd !important;
-          font-weight: 600;
-        }
-      }
-
-      /* Animations */
-      @keyframes fadeInUp {
-        from {
-          opacity: 0;
-          transform: translateY(20px);
-        }
-        to {
-          opacity: 1;
-          transform: translateY(0);
-        }
-      }
-
-      .animate-fade-up {
-        animation: fadeInUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        opacity: 0;
-      }
-
-      /* Page Title */
-      .page-title {
-        font-weight: 700;
-        font-size: clamp(1.35rem, 3vw, 2rem);
-        color: var(--text-main);
-        letter-spacing: -0.5px;
-        margin-bottom: 1.5rem;
-      }
-
-      /* Custom Alerts */
-      .alert {
-        border-radius: 12px;
-        border: none;
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.06);
-      }
-    </style>
+    <!-- LuminaUI Core Theme -->
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='css/lumina.css') }}"
+    />
   </head>
   <body>
-    <!-- Navbar -->
-    <nav class="navbar navbar-expand-lg navbar-dark navbar-custom sticky-top">
+    <!-- Lumina Frosted Navbar -->
+    <nav class="navbar navbar-expand-lg lumina-navbar sticky-top">
       <div class="container-fluid px-2 px-sm-3 px-xl-4">
-        <a class="navbar-brand" href="{{ url_for('home') }}">
-          <i class="fa-solid fa-calendar-days me-2"></i>CSE
-        </a>
-        <button
-          class="navbar-toggler border-0 shadow-none"
-          type="button"
-          data-bs-toggle="collapse"
-          data-bs-target="#navbarNav"
-          aria-controls="navbarNav"
-          aria-expanded="false"
-          aria-label="Toggle navigation"
+        <a
+          class="navbar-brand lumina-brand d-inline-flex align-items-center"
+          href="{{ url_for('home') }}"
         >
-          <span class="navbar-toggler-icon"></span>
-        </button>
+          <img
+            src="{{ url_for('static', filename='favicon.png') }}"
+            alt="CSE Logo"
+            width="28"
+            height="28"
+            class="me-2 lumina-brand-logo"
+            style="object-fit: contain"
+          />
+          <span>CSE</span>
+        </a>
 
-        <div class="collapse navbar-collapse" id="navbarNav">
-          <div class="navbar-nav me-auto ms-lg-4 gap-1 gap-lg-3">
+        <div class="d-flex align-items-center gap-2 order-lg-3">
+          <!-- Light / Dark Mode Switch -->
+          <button
+            id="luminaThemeToggle"
+            type="button"
+            class="lumina-theme-toggle"
+            aria-label="Toggle color theme"
+            title="Switch Light / Dark Mode"
+          >
+            <i id="luminaThemeIcon" class="fa-solid fa-moon"></i>
+            <span id="luminaThemeLabel" class="d-none d-sm-inline">Dark</span>
+          </button>
+
+          <button
+            class="navbar-toggler shadow-none"
+            type="button"
+            data-bs-toggle="collapse"
+            data-bs-target="#navbarNav"
+            aria-controls="navbarNav"
+            aria-expanded="false"
+            aria-label="Toggle navigation"
+          >
+            <span class="navbar-toggler-icon"></span>
+          </button>
+        </div>
+
+        <div class="collapse navbar-collapse order-lg-2" id="navbarNav">
+          <div class="navbar-nav me-auto ms-lg-3 gap-1 gap-lg-2">
             <a
               class="nav-link {{ 'active' if request.path in ('/', '/home', '/dashboard') else '' }}"
               href="{{ url_for('home') }}"
@@ -222,19 +148,23 @@
             >
             {% endif %}
           </div>
+
           <div
-            class="navbar-nav align-items-start align-items-lg-center mt-2 mt-lg-0 pt-2 pt-lg-0 border-top border-secondary border-opacity-25 border-lg-0"
+            class="navbar-nav align-items-start align-items-lg-center gap-2 mt-2 mt-lg-0 pt-2 pt-lg-0 me-lg-2 border-top border-secondary border-opacity-25 border-lg-0"
           >
             {% if coordinator_logged_in %}
-            <span class="navbar-text text-light me-3 small fw-medium py-1">
-              <i class="fa-regular fa-user me-1"></i> {{ coordinator_user }}
+            <span class="lumina-user-pill my-1 my-lg-0">
+              <i class="fa-regular fa-user text-primary"></i>
+              <span>{{ coordinator_user }}</span>
             </span>
-            <a class="nav-link text-danger fw-semibold" href="/logout"
+            <a
+              class="btn btn-outline-danger btn-sm px-3 rounded-pill my-1 my-lg-0"
+              href="/logout"
               >Logout</a
             >
             {% else %}
             <a
-              class="btn btn-outline-light btn-sm px-4 rounded-pill my-1"
+              class="btn btn-primary btn-sm px-3 rounded-pill my-1 my-lg-0"
               href="/login"
               >Coordinator Login</a
             >
@@ -247,12 +177,29 @@
     <!-- Flash Messages -->
     {% with messages = get_flashed_messages(with_categories=true) %} {% if
     messages %}
-    <div class="container-fluid px-2 px-sm-3 px-xl-4 mt-3 mt-md-4">
-      {% for category, message in messages %}
+    <div class="container-fluid px-2 px-sm-3 px-xl-4 mt-3 mt-md-4 no-print">
+      {% for category, message in messages %} {% set alert_type = 'info' if
+      category == 'message' else category %}
       <div
-        class="alert alert-{{ 'info' if category == 'message' else category }} animate-fade-up"
+        class="alert alert-{{ alert_type }} alert-dismissible fade show lumina-alert d-flex align-items-center gap-2 animate-fade-up"
+        role="alert"
       >
-        {{ message }}
+        {% if alert_type == 'success' %}
+        <i class="fa-solid fa-circle-check"></i>
+        {% elif alert_type == 'danger' %}
+        <i class="fa-solid fa-circle-exclamation"></i>
+        {% elif alert_type == 'warning' %}
+        <i class="fa-solid fa-triangle-exclamation"></i>
+        {% else %}
+        <i class="fa-solid fa-circle-info"></i>
+        {% endif %}
+        <div class="flex-grow-1">{{ message }}</div>
+        <button
+          type="button"
+          class="btn-close shadow-none"
+          data-bs-dismiss="alert"
+          aria-label="Close"
+        ></button>
       </div>
       {% endfor %}
     </div>
@@ -265,7 +212,56 @@
       {% block content %}{% endblock %}
     </div>
 
+    <!-- Lumina Frosted Footer -->
+    <footer class="lumina-footer text-center py-3 px-3 mt-auto">
+      <div class="container-fluid px-2 px-sm-3 px-xl-4">
+        © 2026
+        <span class="lumina-footer-brand">CSE Timetable Coordinators</span>
+      </div>
+    </footer>
+
     <!-- Bootstrap JS -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- LuminaUI Theme Controller -->
+    <script>
+      (function () {
+        var toggleBtn = document.getElementById("luminaThemeToggle");
+        var iconEl = document.getElementById("luminaThemeIcon");
+        var labelEl = document.getElementById("luminaThemeLabel");
+
+        function syncToggleUI(theme) {
+          if (!iconEl || !labelEl) return;
+          if (theme === "dark") {
+            iconEl.className = "fa-solid fa-sun text-warning";
+            labelEl.textContent = "Light";
+          } else {
+            iconEl.className = "fa-solid fa-moon text-primary";
+            labelEl.textContent = "Dark";
+          }
+        }
+
+        function applyTheme(theme) {
+          document.documentElement.setAttribute("data-theme", theme);
+          document.documentElement.setAttribute("data-bs-theme", theme);
+          try {
+            localStorage.setItem("lumina-theme", theme);
+          } catch (e) {}
+          syncToggleUI(theme);
+        }
+
+        var currentTheme =
+          document.documentElement.getAttribute("data-theme") || "light";
+        syncToggleUI(currentTheme);
+
+        if (toggleBtn) {
+          toggleBtn.addEventListener("click", function () {
+            var active =
+              document.documentElement.getAttribute("data-theme") || "light";
+            applyTheme(active === "dark" ? "light" : "dark");
+          });
+        }
+      })();
+    </script>
   </body>
 </html>
