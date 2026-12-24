@@ -121,6 +121,7 @@ def init_db():
     db = get_db()
 
     with db.cursor() as cursor:
+        cursor.execute("SET lock_timeout = '5s';")
 
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS faculty (
@@ -131,10 +132,17 @@ def init_db():
             );
         """)
 
-        # Adds the column to a faculty table created before email existed
-        cursor.execute(
-            "ALTER TABLE faculty ADD COLUMN IF NOT EXISTS email TEXT;"
-        )
+        cursor.execute("""
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'faculty'
+              AND column_name = 'email';
+        """)
+        if not cursor.fetchone():
+            cursor.execute(
+                "ALTER TABLE faculty ADD COLUMN IF NOT EXISTS email TEXT;"
+            )
 
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS timetable (
@@ -767,9 +775,8 @@ app.register_blueprint(class_adjustment_bp)
 # --------------------------------------------------
 
 if __name__ == "__main__":
-
     app.run(
-        host="127.0.0.1",
-        port=5000,
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 5000)),
         debug=False
     )

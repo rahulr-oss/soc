@@ -71,6 +71,9 @@ def get_local_now(now=None):
 def ensure_adjustment_schema(db_conn):
     """Create/upgrade tables, constraints, and indexes for class adjustments."""
     with db_conn.cursor() as cursor:
+        # Fail fast (5 s) instead of blocking indefinitely on concurrent DDL/DML locks.
+        cursor.execute("SET lock_timeout = '5s';")
+
         cursor.execute(
             """
             ALTER TABLE faculty
@@ -124,28 +127,46 @@ def ensure_adjustment_schema(db_conn):
             """
         )
 
-        # Ensure existing Neon tables accept the new 'REVOKED' status
+        # Only rewrite the CHECK constraint when 'REVOKED' is missing.
+        # Avoids a blocking ACCESS EXCLUSIVE lock on every app start.
         cursor.execute(
             """
-            ALTER TABLE class_adjustment_requests
-            DROP CONSTRAINT IF EXISTS chk_adj_valid_status;
-
-            ALTER TABLE class_adjustment_requests
-            ADD CONSTRAINT chk_adj_valid_status
-                CHECK (
-                    status IN (
-                        'PENDING_FACULTY',
-                        'FACULTY_ACCEPTED',
-                        'FACULTY_REJECTED',
-                        'APPROVED',
-                        'COORDINATOR_REJECTED',
-                        'EXPIRED',
-                        'COMPLETED',
-                        'REVOKED'
-                    )
-                );
+            SELECT pg_get_constraintdef(c.oid)
+            FROM pg_constraint c
+            JOIN pg_class t ON c.conrelid = t.oid
+            WHERE t.relname = 'class_adjustment_requests'
+              AND c.conname = 'chk_adj_valid_status'
+              AND c.contype = 'c';
             """
         )
+        constraint_row = cursor.fetchone()
+        needs_status_upgrade = (
+            constraint_row is None
+            or "REVOKED" not in (constraint_row[0] or "").upper()
+        )
+
+        if needs_status_upgrade:
+            cursor.execute(
+                """
+                ALTER TABLE class_adjustment_requests
+                DROP CONSTRAINT IF EXISTS chk_adj_valid_status;
+
+                ALTER TABLE class_adjustment_requests
+                ADD CONSTRAINT chk_adj_valid_status
+                    CHECK (
+                        status IN (
+                            'PENDING_FACULTY',
+                            'FACULTY_ACCEPTED',
+                            'FACULTY_REJECTED',
+                            'APPROVED',
+                            'COORDINATOR_REJECTED',
+                            'EXPIRED',
+                            'COMPLETED',
+                            'REVOKED'
+                        )
+                    );
+                """
+            )
 
         cursor.execute(
             """
