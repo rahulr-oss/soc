@@ -24,6 +24,7 @@ from services.adjustment_engine import (
     ValidationError,
     coordinator_review_request,
     create_adjustment_request,
+    delete_adjustment_request,
     expire_stale_requests,
     get_day_name,
     get_local_now,
@@ -148,9 +149,11 @@ def index():
         cursor.execute(
             """
             SELECT a.*,
+                   r.request_uuid,
                    orig_f.name AS original_faculty_name,
                    sub_f.name AS faculty_name
             FROM timetable_adjustments a
+            JOIN class_adjustment_requests r ON r.id = a.request_id
             JOIN faculty orig_f ON orig_f.id = a.original_faculty_id
             JOIN faculty sub_f ON sub_f.id = a.faculty_id
             ORDER BY a.adjustment_date ASC, a.period ASC;
@@ -414,6 +417,30 @@ def revoke_request(request_uuid: str):
     return redirect(
         url_for("class_adjustment.request_status", request_uuid=request_uuid.strip())
     )
+
+
+@class_adjustment_bp.route("/delete/<request_uuid>", methods=["POST"])
+def delete_request(request_uuid: str):
+    if session.get("coordinator_logged_in") is not True:
+        flash("Please log in as coordinator to delete adjustment records.", "warning")
+        return redirect(url_for("login", next=url_for("class_adjustment.index")))
+
+    next_url = request.form.get("next", "").strip()
+    # Only allow paths on this site ("//host" and "/\\host" lead elsewhere)
+    if not next_url.startswith("/") or next_url.startswith("//") or "\\" in next_url:
+        next_url = url_for("class_adjustment.index")
+
+    try:
+        deleted = delete_adjustment_request(request_uuid=request_uuid, db_conn=_db())
+        flash(
+            f"Deleted adjustment record ({deleted['requester_name']} → {deleted['target_name']}, "
+            f"{deleted['adjustment_date']} Period {deleted['period']}).",
+            "info",
+        )
+    except AdjustmentError as exc:
+        flash(str(exc), "danger")
+
+    return redirect(next_url)
 
 
 @class_adjustment_bp.route("/maintenance/expire", methods=["POST"])

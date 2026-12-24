@@ -433,11 +433,24 @@ def expire_stale_requests(db_conn, now=None) -> dict:
                 (current_dt, stale_accepted_ids),
             )
 
+        # Auto-delete requests that have remained in 'EXPIRED' status for at least 7 days (1 week)
+        expired_retention_cutoff = current_dt - timedelta(days=7)
+        cursor.execute(
+            """
+            DELETE FROM class_adjustment_requests
+            WHERE status = 'EXPIRED'
+              AND updated_at <= %s;
+            """,
+            (expired_retention_cutoff,),
+        )
+        deleted_expired = cursor.rowcount
+
     db_conn.commit()
     return {
         "expired_pending": expired_pending,
         "expired_unapproved": len(stale_accepted_ids),
         "completed_adjustments": completed_count,
+        "deleted_expired_requests": deleted_expired,
     }
 
 
@@ -1086,3 +1099,40 @@ def get_active_adjustments_for_faculty(faculty_id: str, db_conn, now=None) -> di
             handed_over.append(item)
 
     return {"taken_over": taken_over, "handed_over": handed_over}
+
+def delete_adjustment_request(request_uuid: str, db_conn) -> dict:
+    """Permanently delete a class adjustment request and any linked active timetable adjustment."""
+    clean_uuid = (request_uuid or "").strip()
+    if not clean_uuid:
+        raise ValidationError("Adjustment request reference is required.")
+
+    with db_conn.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT r.*,
+                   req_f.name AS requester_name,
+                   tgt_f.name AS target_name
+            FROM class_adjustment_requests r
+            JOIN faculty req_f ON req_f.id = r.requester_faculty_id
+            JOIN faculty tgt_f ON tgt_f.id = r.target_faculty_id
+            WHERE r.request_uuid = %s
+            FOR UPDATE OF r;
+            """,
+            (clean_uuid,),
+        )
+        req_row = cursor.fetchone()
+        if not req_row:
+            db_conn.rollback()
+            raise ValidationError("Adjustment request not found.")
+
+        cursor.execute(
+            "DELETE FROM timetable_adjustments WHERE request_id = %s;",
+            (req_row["id"],),
+        )
+        cursor.execute(
+            "DELETE FROM class_adjustment_requests WHERE id = %s;",
+            (req_row["id"],),
+        )
+
+    db_conn.commit()
+    return dict(req_row)

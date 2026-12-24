@@ -181,6 +181,9 @@
             <th>Covering Faculty</th>
             <th>Class / Room</th>
             <th>Auto-Reverts At</th>
+            {% if coordinator_logged_in %}
+            <th class="text-end">Action</th>
+            {% endif %}
           </tr>
         </thead>
         <tbody>
@@ -193,6 +196,20 @@
             <td class="fw-semibold">{{ adj.faculty_name }} ({{ adj.faculty_id }})</td>
             <td>{{ adj.subject_details }}</td>
             <td class="text-nowrap text-muted small">{{ adj.expires_at }}</td>
+            {% if coordinator_logged_in %}
+            <td class="text-end text-nowrap">
+              <form
+                method="POST"
+                action="{{ url_for('class_adjustment.delete_request', request_uuid=adj.request_uuid) }}"
+                class="d-inline"
+                onsubmit="return confirm('Delete this active adjustment and restore both timetables?');"
+              >
+                <button type="submit" class="btn btn-sm btn-outline-danger">
+                  <i class="fa-solid fa-trash me-1"></i> Delete
+                </button>
+              </form>
+            </td>
+            {% endif %}
           </tr>
           {% endfor %}
         </tbody>
@@ -205,7 +222,10 @@
 
   <!-- Recent Requests Log -->
   <div class="card p-3 p-md-4">
-    <h4 class="h5 fw-bold lumina-heading mb-3">Recent Adjustment Requests</h4>
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+      <h4 class="h5 fw-bold lumina-heading mb-0">Recent Adjustment Requests</h4>
+      <span class="small text-muted">Expired requests are automatically deleted 7 days after expiration.</span>
+    </div>
     {% if recent_requests|length > 0 %}
     <div class="table-responsive">
       <table class="table table-sm align-middle mb-0">
@@ -260,6 +280,18 @@
               >
                 Revoke
               </button>
+              {% endif %}
+              {% if coordinator_logged_in %}
+              <form
+                method="POST"
+                action="{{ url_for('class_adjustment.delete_request', request_uuid=r.request_uuid) }}"
+                class="d-inline ms-1"
+                onsubmit="return confirm('Permanently delete this adjustment request?');"
+              >
+                <button type="submit" class="btn btn-sm btn-outline-danger">
+                  <i class="fa-solid fa-trash"></i> Delete
+                </button>
+              </form>
               {% endif %}
             </td>
           </tr>

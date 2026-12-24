@@ -137,6 +137,9 @@
             <th>Substitute Faculty</th>
             <th>Date & Slot</th>
             <th>Reason / Adjustment Details</th>
+            {% if coordinator_logged_in %}
+            <th class="text-end">Action</th>
+            {% endif %}
           </tr>
         </thead>
         <tbody>
@@ -154,6 +157,21 @@
               {% endif %}
             </td>
             <td>{{ item.details or item.message }}</td>
+            {% if coordinator_logged_in %}
+            <td class="text-end text-nowrap">
+              <form
+                method="POST"
+                action="{{ url_for('class_adjustment.delete_request', request_uuid=item.request_uuid) }}"
+                class="d-inline"
+                onsubmit="return confirm('Delete this temporary class adjustment?');"
+              >
+                <input type="hidden" name="next" value="{{ url_for('search') }}" />
+                <button type="submit" class="btn btn-sm btn-outline-danger">
+                  <i class="fa-solid fa-trash me-1"></i> Delete
+                </button>
+              </form>
+            </td>
+            {% endif %}
           </tr>
           {% endfor %}
         </tbody>
