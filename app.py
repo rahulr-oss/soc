@@ -87,6 +87,12 @@ PERIOD_TIMINGS = {
 }
 
 app.config["PERIOD_TIMINGS"] = PERIOD_TIMINGS
+app.config["APP_BASE_URL"] = os.environ.get("APP_BASE_URL", "")
+app.config["BREVO_API_KEY"] = os.environ.get("BREVO_API_KEY", "")
+app.config["MAIL_FROM_EMAIL"] = os.environ.get("MAIL_FROM_EMAIL", "")
+app.config["MAIL_FROM_NAME"] = os.environ.get(
+    "MAIL_FROM_NAME", "CSE Timetable Coordinator"
+)
 
 
 # --------------------------------------------------

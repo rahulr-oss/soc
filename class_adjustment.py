@@ -118,7 +118,7 @@ def index():
             )
             period_label = timings.get(int(created["period"]), f"Period {created['period']}")
 
-            sent = send_adjustment_request_email(
+            sent, mail_error = send_adjustment_request_email(
                 request_record=created,
                 accept_url=accept_url,
                 reject_url=reject_url,
@@ -132,8 +132,12 @@ def index():
                     "success",
                 )
             else:
+                session[f"adj_links_{created['request_uuid']}"] = {
+                    "accept_url": accept_url,
+                    "reject_url": reject_url,
+                }
                 flash(
-                    f"Takeover request recorded for {created['target_name']}, but outbound SMTP is not configured.",
+                    f"Takeover request recorded for {created['target_name']}, but email failed: {mail_error}",
                     "warning",
                 )
 
@@ -333,9 +337,16 @@ def request_status(request_uuid: str):
             error_code="NOT_FOUND",
         ), 404
 
+    fallback_links = (
+        session.get(f"adj_links_{request_uuid.strip()}")
+        if req_row["status"] == "PENDING_FACULTY"
+        else None
+    )
+
     return render_template(
         "adjustment_status.html",
         req=dict(req_row),
+        fallback_links=fallback_links,
         error_message=None,
         error_code=None,
     )

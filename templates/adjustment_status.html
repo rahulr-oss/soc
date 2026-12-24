@@ -29,6 +29,19 @@
     <div class="alert alert-info small">
       Awaiting email response from <strong>{{ req.target_name }}</strong>. Both timetables remain unchanged until accepted and approved.
     </div>
+    {% if fallback_links %}
+    <div class="alert alert-warning small">
+      <div class="fw-semibold mb-1">Direct Faculty-2 Response Links (Email Fallback):</div>
+      <div class="d-flex flex-wrap gap-2 mt-2">
+        <a href="{{ fallback_links.accept_url }}" class="btn btn-sm btn-success">
+          Open Accept Link
+        </a>
+        <a href="{{ fallback_links.reject_url }}" class="btn btn-sm btn-outline-danger">
+          Open Reject Link
+        </a>
+      </div>
+    </div>
+    {% endif %}
     {% elif req.status == 'FACULTY_ACCEPTED' %}
     <div class="alert alert-warning small">
       Accepted by <strong>{{ req.target_name }}</strong>. Pending final Coordinator approval in Coordinator Login.

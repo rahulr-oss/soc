@@ -7,6 +7,13 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
+def _cfg(key: str, app_config=None, default: str = "") -> str:
+    val = os.environ.get(key)
+    if val is None and app_config:
+        val = app_config.get(key)
+    return str(val or default).strip()
+
+
 def _build_email_bodies(request_record: dict, accept_url: str, reject_url: str, period_timing: str):
     requester_name = request_record.get("requester_name", "")
     requester_id = request_record.get("requester_faculty_id", "")
@@ -91,106 +98,23 @@ def _build_email_bodies(request_record: dict, accept_url: str, reject_url: str, 
     return subject, text_body, html_body
 
 
-def _send_via_brevo(
-    api_key: str,
-    sender_email: str,
-    sender_name: str,
-    to_email: str,
-    to_name: str,
-    subject: str,
-    text_body: str,
-    html_body: str,
-) -> bool:
-    payload = {
-        "sender": {"name": sender_name, "email": sender_email},
-        "to": [{"email": to_email, "name": to_name or to_email}],
-        "subject": subject,
-        "textContent": text_body,
-        "htmlContent": html_body,
-    }
-    req = Request(
-        "https://api.brevo.com/v3/smtp/email",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "accept": "application/json",
-            "api-key": api_key,
-            "content-type": "application/json",
-            "user-agent": "cse-timetable-coordinator/1.0",
-        },
-        method="POST",
-    )
-    try:
-        with urlopen(req, timeout=15) as resp:
-            return 200 <= resp.status < 300
-    except (HTTPError, URLError, OSError) as exc:
-        print(f"[email_service] Brevo API send failed: {exc}")
-        return False
-
-
-def _send_via_smtp(
-    smtp_host: str,
-    smtp_port: int,
-    smtp_user: str,
-    smtp_password: str,
-    sender_email: str,
-    sender_name: str,
-    to_email: str,
-    subject: str,
-    text_body: str,
-    html_body: str,
-) -> bool:
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = f"{sender_name} <{sender_email}>" if sender_name else sender_email
-    msg["To"] = to_email
-    msg.set_content(text_body)
-    msg.add_alternative(html_body, subtype="html")
-
-    try:
-        if smtp_port == 465:
-            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as server:
-                if smtp_user and smtp_password:
-                    server.login(smtp_user, smtp_password)
-                server.send_message(msg)
-        else:
-            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
-                server.ehlo()
-                server.starttls()
-                server.ehlo()
-                if smtp_user and smtp_password:
-                    server.login(smtp_user, smtp_password)
-                server.send_message(msg)
-        return True
-    except Exception as exc:
-        print(f"[email_service] SMTP send failed: {exc}")
-        return False
-
-
 def send_adjustment_request_email(
     request_record: dict,
     accept_url: str,
     reject_url: str,
     period_timing: str,
     app_config=None,
-) -> bool:
+) -> tuple[bool, str]:
     """
-    Send the Faculty-2 takeover approval email.
-    Uses Brevo HTTPS API (port 443, works on Render Free Tier) if BREVO_API_KEY is set,
-    otherwise falls back to SMTP if SMTP_HOST / SMTP_USER / SMTP_PASSWORD are set.
+    Returns (True, "") on success or (False, "<diagnostic reason>") on failure.
     """
     to_email = (request_record.get("target_email") or "").strip()
     to_name = (request_record.get("target_name") or "").strip()
     if not to_email:
-        return False
+        return False, "Substitute faculty has no email address on file."
 
-    sender_name = (
-        os.environ.get("MAIL_FROM_NAME", "").strip()
-        or "CSE Timetable Coordinator"
-    )
-    sender_email = (
-        os.environ.get("MAIL_FROM_EMAIL", "").strip()
-        or os.environ.get("SMTP_USER", "").strip()
-    )
+    sender_name = _cfg("MAIL_FROM_NAME", app_config, "CSE Timetable Coordinator")
+    sender_email = _cfg("MAIL_FROM_EMAIL", app_config) or _cfg("SMTP_USER", app_config)
 
     subject, text_body, html_body = _build_email_bodies(
         request_record=request_record,
@@ -199,36 +123,71 @@ def send_adjustment_request_email(
         period_timing=period_timing,
     )
 
-    brevo_api_key = os.environ.get("BREVO_API_KEY", "").strip()
-    if brevo_api_key and sender_email:
-        return _send_via_brevo(
-            api_key=brevo_api_key,
-            sender_email=sender_email,
-            sender_name=sender_name,
-            to_email=to_email,
-            to_name=to_name,
-            subject=subject,
-            text_body=text_body,
-            html_body=html_body,
-        )
+    brevo_api_key = _cfg("BREVO_API_KEY", app_config)
+    if brevo_api_key:
+        if not sender_email:
+            return False, "BREVO_API_KEY is set, but MAIL_FROM_EMAIL is missing."
 
-    smtp_host = os.environ.get("SMTP_HOST", "").strip()
-    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
-    smtp_user = os.environ.get("SMTP_USER", "").strip()
-    smtp_password = os.environ.get("SMTP_PASSWORD", "").strip()
+        payload = {
+            "sender": {"name": sender_name, "email": sender_email},
+            "to": [{"email": to_email, "name": to_name or to_email}],
+            "subject": subject,
+            "textContent": text_body,
+            "htmlContent": html_body,
+        }
+        req = Request(
+            "https://api.brevo.com/v3/smtp/email",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "accept": "application/json",
+                "api-key": brevo_api_key,
+                "content-type": "application/json",
+                "user-agent": "cse-timetable-coordinator/1.0",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=15) as resp:
+                if 200 <= resp.status < 300:
+                    return True, ""
+                return False, f"Brevo API returned HTTP {resp.status}."
+        except HTTPError as exc:
+            err_detail = exc.read().decode("utf-8", errors="replace")[:200]
+            print(f"[email_service] Brevo HTTPError {exc.code}: {err_detail}")
+            return False, f"Brevo rejected request (HTTP {exc.code}): {err_detail}"
+        except (URLError, OSError) as exc:
+            print(f"[email_service] Brevo network error: {exc}")
+            return False, f"Network error reaching Brevo API: {exc}"
+
+    smtp_host = _cfg("SMTP_HOST", app_config)
+    smtp_port = int(_cfg("SMTP_PORT", app_config, "587"))
+    smtp_user = _cfg("SMTP_USER", app_config)
+    smtp_password = _cfg("SMTP_PASSWORD", app_config)
 
     if smtp_host and sender_email:
-        return _send_via_smtp(
-            smtp_host=smtp_host,
-            smtp_port=smtp_port,
-            smtp_user=smtp_user,
-            smtp_password=smtp_password,
-            sender_email=sender_email,
-            sender_name=sender_name,
-            to_email=to_email,
-            subject=subject,
-            text_body=text_body,
-            html_body=html_body,
-        )
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = f"{sender_name} <{sender_email}>"
+        msg["To"] = to_email
+        msg.set_content(text_body)
+        msg.add_alternative(html_body, subtype="html")
+        try:
+            if smtp_port == 465:
+                with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as server:
+                    if smtp_user and smtp_password:
+                        server.login(smtp_user, smtp_password)
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
+                    server.ehlo()
+                    server.starttls()
+                    server.ehlo()
+                    if smtp_user and smtp_password:
+                        server.login(smtp_user, smtp_password)
+                    server.send_message(msg)
+            return True, ""
+        except Exception as exc:
+            print(f"[email_service] SMTP error: {exc}")
+            return False, f"SMTP error: {exc}"
 
-    return False
+    return False, "Neither BREVO_API_KEY + MAIL_FROM_EMAIL nor SMTP_HOST + MAIL_FROM_EMAIL is configured in Render Environment."
