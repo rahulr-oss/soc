@@ -129,23 +129,24 @@ def ensure_adjustment_schema(db_conn):
 
         # Only rewrite the CHECK constraint when 'REVOKED' is missing.
         # Avoids a blocking ACCESS EXCLUSIVE lock on every app start.
+        # Use dictionary-safe access because RealDictCursor returns dict-like rows.
         cursor.execute(
             """
-            SELECT pg_get_constraintdef(c.oid)
-            FROM pg_constraint c
-            JOIN pg_class t ON c.conrelid = t.oid
-            WHERE t.relname = 'class_adjustment_requests'
-              AND c.conname = 'chk_adj_valid_status'
-              AND c.contype = 'c';
+            SELECT pg_get_constraintdef(oid) AS constraint_def
+            FROM pg_constraint
+            WHERE conname = 'chk_adj_valid_status'
+              AND conrelid = 'class_adjustment_requests'::regclass;
             """
         )
         constraint_row = cursor.fetchone()
-        needs_status_upgrade = (
-            constraint_row is None
-            or "REVOKED" not in (constraint_row[0] or "").upper()
-        )
+        constraint_def = ""
+        if constraint_row is not None:
+            if isinstance(constraint_row, dict):
+                constraint_def = next(iter(constraint_row.values()), "") or ""
+            else:
+                constraint_def = constraint_row[0] or ""
 
-        if needs_status_upgrade:
+        if constraint_row is None or "REVOKED" not in constraint_def.upper():
             cursor.execute(
                 """
                 ALTER TABLE class_adjustment_requests
