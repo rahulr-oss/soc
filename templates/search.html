@@ -124,26 +124,36 @@
 
   <!-- Adjusted Notices (Temporary Class Adjustments) -->
   {% if adjusted_notices and adjusted_notices|length > 0 %}
-  <div class="card border-info-subtle mt-4 p-3">
-    <h5 class="h6 fw-bold text-info-emphasis mb-2">
-      <i class="fa-solid fa-calendar-check me-1"></i>
+  <div class="card p-3 p-md-4 mt-4 border-info-subtle">
+    <h5 class="fw-bold text-info mb-3">
+      <i class="fa-solid fa-calendar-check me-2"></i>
       Unavailable Due to Temporary Class Adjustments
     </h5>
     <div class="table-responsive">
-      <table class="table table-sm align-middle mb-0">
+      <table class="table table-hover align-middle mb-0">
         <thead>
           <tr>
-            <th class="text-nowrap">Faculty ID</th>
+            <th>Faculty ID</th>
             <th>Substitute Faculty</th>
+            <th>Date & Slot</th>
             <th>Reason / Adjustment Details</th>
           </tr>
         </thead>
         <tbody>
-          {% for notice in adjusted_notices %}
+          {% for item in adjusted_notices %}
+          {% set slot_p = (item.period or req_period)|int %}
           <tr>
-            <td class="text-nowrap fw-semibold">{{ notice.faculty_id }}</td>
-            <td class="text-nowrap">{{ notice.faculty_name }}</td>
-            <td>{{ notice.message }}</td>
+            <td class="fw-bold text-nowrap">{{ item.faculty_id }}</td>
+            <td class="fw-semibold text-nowrap">{{ item.substitute_name or item.faculty_name }}</td>
+            <td class="text-nowrap">
+              <span class="badge bg-info text-dark">
+                Period {{ slot_p }}{% if period_timings.get(slot_p) %} ({{ period_timings.get(slot_p) }}){% endif %}
+              </span>
+              {% if item.adjustment_date %}
+              <div class="small text-muted mt-1">{{ item.adjustment_date }} ({{ item.day_of_week or req_day }})</div>
+              {% endif %}
+            </td>
+            <td>{{ item.details or item.message }}</td>
           </tr>
           {% endfor %}
         </tbody>

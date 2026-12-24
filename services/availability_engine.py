@@ -2,6 +2,18 @@ from datetime import date
 from services.adjustment_engine import cleanup_expired_adjustments, get_local_now
 
 
+PERIOD_TIMINGS_MAP = {
+    1: "09:30 - 10:20",
+    2: "10:20 - 11:10",
+    3: "11:20 - 12:10",
+    4: "12:10 - 01:10 (Lunch)",
+    5: "01:10 - 02:00",
+    6: "02:00 - 02:50",
+    7: "03:00 - 03:50",
+    8: "03:50 - 04:30",
+}
+
+
 def _normalize_target_date(target_date):
     if target_date is None:
         return None
@@ -139,65 +151,71 @@ def search_availability(day, period, db_conn, target_date=None, now=None):
         return cursor.fetchall()
 
 
-def get_slot_adjustment_notices(day, period, db_conn, target_date=None, now=None) -> list:
+def get_slot_adjustment_notices(day: str, period: int, db_conn, target_date=None, now=None) -> list[dict]:
     """
-    Return explanatory notices for faculty who would otherwise appear free in (day, period),
-    but are currently unavailable because they are adjusting a class for another faculty member.
+    Return active temporary adjustment notices for the searched day & period
+    (optionally filtered by a specific adjustment_date), including explicit slot/timing details.
     """
+    period_num = int(period)
+    # expires_at is stored in local (APP_TIMEZONE) time, so compare with local time,
+    # not the database server's CURRENT_TIMESTAMP.
     current_dt = get_local_now(now)
     cleanup_expired_adjustments(db_conn, now=current_dt)
     eff_date = _normalize_target_date(target_date)
 
+    params = [day, period_num]
+    date_filter = ""
     if eff_date is not None:
         date_filter = "AND a.adjustment_date = %s"
-        params = (current_dt, period, eff_date, day, period)
-    else:
-        date_filter = "AND a.day_of_week = %s"
-        params = (current_dt, period, day, day, period)
-
-    query = f"""
-        SELECT
-            a.faculty_id,
-            sub_f.name AS faculty_name,
-            a.original_faculty_id,
-            orig_f.name AS original_faculty_name,
-            a.adjustment_date,
-            a.period,
-            a.subject_details
-        FROM timetable_adjustments a
-        JOIN faculty sub_f ON sub_f.id = a.faculty_id
-        JOIN faculty orig_f ON orig_f.id = a.original_faculty_id
-        WHERE a.expires_at > %s
-          AND a.period = %s
-          {date_filter}
-          AND a.faculty_id NOT IN (
-              SELECT faculty_id
-              FROM timetable
-              WHERE day = %s AND period = %s AND is_occupied = TRUE
-          )
-        ORDER BY sub_f.name ASC;
-    """
+        params.append(eff_date)
+    params.append(current_dt)
 
     with db_conn.cursor() as cursor:
-        cursor.execute(query, params)
+        cursor.execute(
+            f"""
+            SELECT
+                a.faculty_id,
+                sub_f.name AS substitute_name,
+                a.original_faculty_id,
+                orig_f.name AS original_name,
+                a.adjustment_date,
+                a.day_of_week,
+                a.period,
+                a.subject_details
+            FROM timetable_adjustments a
+            JOIN faculty sub_f ON sub_f.id = a.faculty_id
+            JOIN faculty orig_f ON orig_f.id = a.original_faculty_id
+            WHERE a.day_of_week = %s
+              AND a.period = %s
+              {date_filter}
+              AND a.expires_at > %s
+            ORDER BY a.adjustment_date ASC, sub_f.name ASC;
+            """,
+            tuple(params),
+        )
         rows = cursor.fetchall()
 
     notices = []
     for row in rows:
-        notices.append(
-            {
-                "faculty_id": row["faculty_id"],
-                "faculty_name": row["faculty_name"],
-                "original_faculty_id": row["original_faculty_id"],
-                "original_faculty_name": row["original_faculty_name"],
-                "adjustment_date": str(row["adjustment_date"]),
-                "period": int(row["period"]),
-                "subject_details": row["subject_details"],
-                "message": (
-                    f"{row['faculty_name']} ({row['faculty_id']}) is adjusting a class "
-                    f"in this slot for {row['original_faculty_name']} ({row['original_faculty_id']}) "
-                    f"on {row['adjustment_date']} ({row['subject_details']})."
-                ),
-            }
+        item = dict(row)
+        p_num = int(item.get("period") or period_num)
+        p_time = PERIOD_TIMINGS_MAP.get(p_num, "")
+        p_slot = f"Period {p_num} ({p_time})" if p_time else f"Period {p_num}"
+        adj_date_str = str(item.get("adjustment_date") or "")
+        day_str = item.get("day_of_week") or day
+
+        item["adjustment_date"] = adj_date_str
+        item["slot_label"] = p_slot
+        item["details"] = (
+            f"{item['substitute_name']} ({item['faculty_id']}) is adjusting a class in "
+            f"{p_slot} on {adj_date_str} ({day_str}) for "
+            f"{item['original_name']} ({item['original_faculty_id']}) "
+            f"[{item['subject_details']}]."
         )
+        # Previous key names, so existing templates keep working
+        item["faculty_name"] = item["substitute_name"]
+        item["original_faculty_name"] = item["original_name"]
+        item["message"] = item["details"]
+        notices.append(item)
+
     return notices
