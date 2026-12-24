@@ -20,28 +20,47 @@
   <div class="card p-3 p-md-4">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
       <span class="small text-muted">Reference: <code>{{ req.request_uuid }}</code></span>
-      <span class="badge {% if req.status == 'REVOKED' %}bg-danger{% elif req.status == 'APPROVED' %}bg-success{% else %}bg-primary{% endif %} fs-6">
+      <span class="badge {% if req.status in ('FACULTY_ACCEPTED', 'APPROVED') %}bg-success{% elif req.status in ('FACULTY_REJECTED', 'COORDINATOR_REJECTED', 'REVOKED') %}bg-danger{% elif req.status == 'PENDING_FACULTY' %}bg-primary{% else %}bg-secondary{% endif %} fs-6">
         {{ req.status }}
       </span>
     </div>
 
     {% if req.status == 'PENDING_FACULTY' %}
-    <div class="alert alert-info small">
-      Awaiting email response from <strong>{{ req.target_name }}</strong>. Both timetables remain unchanged until accepted and approved.
+    <div class="alert alert-info small mb-3">
+      Share the unique approval link below with <strong>{{ req.target_name }}</strong> via chat or messaging. Both timetables remain unchanged until accepted and approved.
     </div>
-    {% if fallback_links %}
-    <div class="alert alert-warning small">
-      <div class="fw-semibold mb-1">Direct Faculty-2 Response Links (Email Fallback):</div>
-      <div class="d-flex flex-wrap gap-2 mt-2">
-        <a href="{{ fallback_links.accept_url }}" class="btn btn-sm btn-success">
-          Open Accept Link
+
+    {% if approval_url %}
+    <div class="border rounded p-3 mb-3 bg-body-tertiary">
+      <label for="approvalLinkInput" class="form-label fw-semibold small mb-1">
+        <i class="fa-solid fa-link text-primary me-1"></i> Shareable Approval Link for {{ req.target_name }}
+      </label>
+      <div class="input-group input-group-sm">
+        <input
+          type="text"
+          id="approvalLinkInput"
+          class="form-control font-monospace"
+          value="{{ approval_url }}"
+          readonly
+        />
+        <button
+          type="button"
+          id="copyApprovalLinkBtn"
+          class="btn btn-primary"
+          data-link="{{ approval_url }}"
+        >
+          <i class="fa-regular fa-copy me-1"></i> Copy Link
+        </button>
+        <a href="{{ approval_url }}" target="_blank" rel="noopener" class="btn btn-outline-secondary">
+          Open
         </a>
-        <a href="{{ fallback_links.reject_url }}" class="btn btn-sm btn-outline-danger">
-          Open Reject Link
-        </a>
+      </div>
+      <div id="copyFeedbackText" class="form-text text-success d-none mt-1">
+        <i class="fa-solid fa-check me-1"></i> Approval link copied to clipboard.
       </div>
     </div>
     {% endif %}
+
     {% elif req.status == 'FACULTY_ACCEPTED' %}
     <div class="alert alert-warning small">
       Accepted by <strong>{{ req.target_name }}</strong>. Pending final Coordinator approval in Coordinator Login.
@@ -52,10 +71,10 @@
     </div>
     {% elif req.status == 'REVOKED' %}
     <div class="alert alert-secondary small">
-      Revoked by <strong>{{ req.requester_name }}</strong>. Email approval links have been invalidated and both timetables remain unchanged.
+      Revoked by <strong>{{ req.requester_name }}</strong>. The approval link no longer works and both timetables remain unchanged.
     </div>
     {% elif req.status == 'FACULTY_REJECTED' %}
-    <div class="alert alert-secondary small">
+    <div class="alert alert-danger small">
       Rejected by <strong>{{ req.target_name }}</strong>. Both timetables remain untouched.
     </div>
     {% elif req.status == 'COORDINATOR_REJECTED' %}
@@ -64,7 +83,7 @@
     </div>
     {% elif req.status == 'EXPIRED' %}
     <div class="alert alert-secondary small">
-      This request expired before completion. Both timetables remain untouched.
+      This request expired before it was completed. Both timetables remain untouched.
     </div>
     {% elif req.status == 'COMPLETED' %}
     <div class="alert alert-secondary small">
@@ -94,10 +113,34 @@
           <th>Class / Room Details</th>
           <td>{{ req.subject_details }}</td>
         </tr>
+        {% if req.reason %}
+        <tr>
+          <th>Request Reason</th>
+          <td>{{ req.reason }}</td>
+        </tr>
+        {% endif %}
         <tr>
           <th>Link Expiration</th>
           <td>{{ req.token_expires_at }}</td>
         </tr>
+        {% if req.faculty_responded_at %}
+        <tr>
+          <th>Faculty-2 Responded At</th>
+          <td>{{ req.faculty_responded_at }}</td>
+        </tr>
+        {% endif %}
+        {% if req.responded_by %}
+        <tr>
+          <th>Responded By</th>
+          <td>{{ req.responded_by }}</td>
+        </tr>
+        {% endif %}
+        {% if req.faculty_response_message %}
+        <tr>
+          <th>Faculty-2 Message</th>
+          <td>{{ req.faculty_response_message }}</td>
+        </tr>
+        {% endif %}
       </tbody>
     </table>
 
@@ -107,7 +150,7 @@
         <i class="fa-solid fa-rotate-left me-1"></i> Revoke Adjustment Request
       </h6>
       <p class="small text-muted mb-2">
-        Need to cancel this takeover? Revoking invalidates pending email links and immediately restores normal timetables.
+        Need to cancel this takeover? Revoking disables the approval link and immediately restores normal timetables.
       </p>
       <form
         method="POST"
@@ -140,4 +183,31 @@
   </div>
   {% endif %}
 </div>
+<script>
+  (function () {
+    const copyBtn = document.getElementById("copyApprovalLinkBtn");
+    const linkInput = document.getElementById("approvalLinkInput");
+    const feedback = document.getElementById("copyFeedbackText");
+    if (!copyBtn || !linkInput) return;
+
+    copyBtn.addEventListener("click", async function () {
+      const url = copyBtn.getAttribute("data-link") || linkInput.value;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(url);
+        } else {
+          linkInput.select();
+          if (!document.execCommand("copy")) return;
+        }
+        copyBtn.innerHTML = '<i class="fa-solid fa-check me-1"></i> Copied!';
+        if (feedback) feedback.classList.remove("d-none");
+        setTimeout(function () {
+          copyBtn.innerHTML = '<i class="fa-regular fa-copy me-1"></i> Copy Link';
+        }, 2500);
+      } catch (e) {
+        linkInput.select();
+      }
+    });
+  })();
+</script>
 {% endblock %}

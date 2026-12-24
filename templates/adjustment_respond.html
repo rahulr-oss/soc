@@ -1,0 +1,153 @@
+{% extends 'base.html' %}
+{% block title %}Approve or Reject Class Takeover – CSE Timetable{% endblock %}
+{% block content %}
+<div class="animate-fade-up" style="max-width: 720px; margin: 0 auto;">
+  <div class="mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h2 class="fw-bold lumina-heading mb-0">Class Takeover Approval</h2>
+    <a href="{{ url_for('class_adjustment.index') }}" class="btn btn-outline-secondary btn-sm">
+      ← All Class Adjustments
+    </a>
+  </div>
+
+  {% if error_message %}
+  <div class="alert alert-danger lumina-alert d-flex align-items-center gap-2 mb-3">
+    <i class="fa-solid fa-circle-exclamation"></i>
+    <div>
+      <strong>{{ error_code }}:</strong> {{ error_message }}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if req %}
+  <div class="card p-3 p-md-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+      <span class="small text-muted">Reference: <code>{{ req.request_uuid }}</code></span>
+      <span class="badge {% if req.status in ('FACULTY_ACCEPTED', 'APPROVED') %}bg-success{% elif req.status in ('FACULTY_REJECTED', 'COORDINATOR_REJECTED') %}bg-danger{% elif req.status == 'PENDING_FACULTY' %}bg-primary{% else %}bg-secondary{% endif %} fs-6">
+        {{ req.status }}
+      </span>
+    </div>
+
+    {% if just_submitted %}
+    <div class="alert alert-success small mb-3">
+      <i class="fa-solid fa-circle-check me-1"></i>
+      Thank you! Your response (<strong>{{ 'Accepted' if req.status == 'FACULTY_ACCEPTED' else 'Rejected' }}</strong>) has been recorded.
+    </div>
+    {% elif already_answered %}
+    <div class="alert alert-warning small mb-3">
+      <i class="fa-solid fa-lock me-1"></i>
+      This approval link has already been answered and cannot be modified. The recorded response is shown below.
+    </div>
+    {% elif req.status == 'PENDING_FACULTY' %}
+    <div class="alert alert-info small mb-3">
+      <strong>{{ req.requester_name }}</strong> has shared this approval link with you. Review the class details below and record your decision (no login required).
+    </div>
+    {% endif %}
+
+    <table class="table table-bordered align-middle mb-4">
+      <tbody>
+        <tr>
+          <th style="width: 35%;">Requesting Faculty (Faculty-1)</th>
+          <td>{{ req.requester_name }} ({{ req.requester_faculty_id }})</td>
+        </tr>
+        <tr>
+          <th>Substitute Faculty (Faculty-2)</th>
+          <td>{{ req.target_name }} ({{ req.target_faculty_id }})</td>
+        </tr>
+        <tr>
+          <th>Date & Day</th>
+          <td>{{ req.adjustment_date }} ({{ req.day_of_week }})</td>
+        </tr>
+        <tr>
+          <th>Period & Timing</th>
+          <td>Period {{ req.period }} ({{ period_timings.get(req.period) }})</td>
+        </tr>
+        <tr>
+          <th>Class / Room Details</th>
+          <td>{{ req.subject_details }}</td>
+        </tr>
+        {% if req.reason %}
+        <tr>
+          <th>Request Reason</th>
+          <td>{{ req.reason }}</td>
+        </tr>
+        {% endif %}
+        <tr>
+          <th>Link Expiration</th>
+          <td>{{ req.token_expires_at }}</td>
+        </tr>
+        {% if req.status != 'PENDING_FACULTY' %}
+        <tr>
+          <th>Recorded Decision</th>
+          <td class="fw-semibold">
+            {% if req.status in ('FACULTY_ACCEPTED', 'APPROVED') %}
+              Accepted
+            {% elif req.status == 'FACULTY_REJECTED' %}
+              Rejected
+            {% else %}
+              {{ req.status }}
+            {% endif %}
+          </td>
+        </tr>
+        {% if req.responded_by %}
+        <tr>
+          <th>Responded By</th>
+          <td>{{ req.responded_by }}</td>
+        </tr>
+        {% endif %}
+        {% if req.faculty_responded_at %}
+        <tr>
+          <th>Responded At</th>
+          <td>{{ req.faculty_responded_at }}</td>
+        </tr>
+        {% endif %}
+        <tr>
+          <th>Response Message</th>
+          <td>{{ req.faculty_response_message if req.faculty_response_message else '—' }}</td>
+        </tr>
+        {% endif %}
+      </tbody>
+    </table>
+
+    {% if req.status == 'PENDING_FACULTY' and not already_answered %}
+    <form method="POST" action="{{ url_for('class_adjustment.respond_to_link', token=req.approval_token) }}">
+      <div class="mb-3">
+        <label for="respondedByInput" class="form-label fw-semibold small text-muted mb-1">
+          Your Name / Emp ID (Optional)
+        </label>
+        <input
+          type="text"
+          id="respondedByInput"
+          name="responded_by"
+          class="form-control"
+          value="{{ default_responder }}"
+          placeholder="{{ req.target_name }} ({{ req.target_faculty_id }})"
+        />
+      </div>
+
+      <div class="mb-3">
+        <label for="responseMessageInput" class="form-label fw-semibold small text-muted mb-1">
+          Optional Message / Note
+        </label>
+        <textarea
+          id="responseMessageInput"
+          name="response_message"
+          class="form-control"
+          rows="3"
+          placeholder="Add an optional note for {{ req.requester_name }}..."
+        ></textarea>
+      </div>
+
+      <div class="d-flex flex-wrap gap-2">
+        <button type="submit" name="decision" value="accept" class="btn btn-success px-4">
+          <i class="fa-solid fa-check me-1"></i> Accept
+        </button>
+        <button type="submit" name="decision" value="reject" class="btn btn-danger px-4">
+          <i class="fa-solid fa-xmark me-1"></i> Reject
+        </button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

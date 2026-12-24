@@ -20,19 +20,19 @@ from services.adjustment_engine import (
     SlotConflictError,
     TokenAlreadyUsedError,
     TokenExpiredError,
-    TokenSecurityError,
+    TokenNotFoundError,
     ValidationError,
     coordinator_review_request,
     create_adjustment_request,
     expire_stale_requests,
     get_day_name,
     get_local_now,
+    get_request_by_approval_token,
     parse_adjustment_date,
-    process_faculty_token_action,
+    record_approval_link_decision,
     revoke_adjustment_request,
 )
 from services.availability_engine import search_availability
-from services.email_service import send_adjustment_request_email
 
 class_adjustment_bp = Blueprint("class_adjustment", __name__, url_prefix="/adjustments")
 
@@ -77,6 +77,13 @@ def _external_url(endpoint, **values):
     return url_for(endpoint, _external=True, **values)
 
 
+def _build_approval_url(record) -> str | None:
+    """Shareable link, only while the request is still waiting for Faculty-2."""
+    if record["status"] != "PENDING_FACULTY" or not record.get("approval_token"):
+        return None
+    return _external_url("class_adjustment.respond_to_link", token=record["approval_token"])
+
+
 def _default_working_date() -> str:
     today = get_local_now().date()
     if today.weekday() == 6:  # Sunday -> Monday
@@ -88,7 +95,6 @@ def _default_working_date() -> str:
 def index():
     db = _db()
     expire_stale_requests(db)
-    timings = _period_timings()
 
     if request.method == "POST":
         requester_id = request.form.get("requester_faculty_id", "").strip()
@@ -108,38 +114,11 @@ def index():
                 reason=reason,
             )
 
-            accept_url = _external_url(
-                "class_adjustment.respond_to_token",
-                token=created["accept_token"],
+            flash(
+                f"Takeover request created for {created['target_name']}. "
+                "Copy the approval link and share it with them.",
+                "success",
             )
-            reject_url = _external_url(
-                "class_adjustment.respond_to_token",
-                token=created["reject_token"],
-            )
-            period_label = timings.get(int(created["period"]), f"Period {created['period']}")
-
-            sent, mail_error = send_adjustment_request_email(
-                request_record=created,
-                accept_url=accept_url,
-                reject_url=reject_url,
-                period_timing=period_label,
-                app_config=current_app.config,
-            )
-
-            if sent:
-                flash(
-                    f"Takeover request submitted and emailed to {created['target_name']} ({created['target_email']}).",
-                    "success",
-                )
-            else:
-                session[f"adj_links_{created['request_uuid']}"] = {
-                    "accept_url": accept_url,
-                    "reject_url": reject_url,
-                }
-                flash(
-                    f"Takeover request recorded for {created['target_name']}, but email failed: {mail_error}",
-                    "warning",
-                )
 
             return redirect(
                 url_for("class_adjustment.request_status", request_uuid=created["request_uuid"])
@@ -191,7 +170,10 @@ def index():
             LIMIT 20;
             """
         )
-        recent_requests = cursor.fetchall()
+        recent_requests = [dict(row) for row in cursor.fetchall()]
+
+    for item in recent_requests:
+        item["approval_url"] = _build_approval_url(item)
 
     return render_template(
         "class_adjustment.html",
@@ -259,54 +241,80 @@ def slot_preview():
     )
 
 
-@class_adjustment_bp.route("/respond/<path:token>", methods=["GET", "POST"])
-def respond_to_token(token: str):
-    """Unauthenticated, signed, single-use endpoint for Faculty-2 Accept/Reject email actions."""
+def _render_respond(status_code=200, req=None, error_message=None, error_code=None,
+                    already_answered=False, just_submitted=False):
+    default_responder = (
+        session.get("coordinator_user", "").strip()
+        if session.get("coordinator_logged_in")
+        else ""
+    )
+    return render_template(
+        "adjustment_respond.html",
+        req=req,
+        error_message=error_message,
+        error_code=error_code,
+        already_answered=already_answered,
+        just_submitted=just_submitted,
+        default_responder=default_responder,
+    ), status_code
+
+
+@class_adjustment_bp.route("/respond/<token>", methods=["GET", "POST"])
+def respond_to_link(token: str):
+    """Unauthenticated shareable approval page for Faculty-2's Accept/Reject decision."""
     db = _db()
+
     try:
-        updated = process_faculty_token_action(
+        if request.method == "GET":
+            record = get_request_by_approval_token(token=token, db_conn=db)
+            return _render_respond(
+                req=record, already_answered=record["status"] != "PENDING_FACULTY"
+            )
+
+        responded_by = request.form.get("responded_by", "").strip()
+        if not responded_by and session.get("coordinator_logged_in"):
+            responded_by = session.get("coordinator_user", "").strip()
+
+        updated = record_approval_link_decision(
             token=token,
-            secret_key=current_app.secret_key,
+            decision=request.form.get("decision", ""),
             db_conn=db,
+            message=request.form.get("response_message", ""),
+            responded_by=responded_by,
         )
-        return render_template(
-            "adjustment_status.html",
-            req=updated,
-            error_message=None,
-            error_code=None,
-        ), 200
+        return _render_respond(req=updated, just_submitted=True)
+
+    except TokenNotFoundError as exc:
+        return _render_respond(404, error_message=str(exc), error_code="NOT_FOUND")
 
     except TokenAlreadyUsedError as exc:
-        return render_template(
-            "adjustment_status.html",
-            req=None,
+        return _render_respond(
+            410,
+            req=exc.request_record,
             error_message=str(exc),
-            error_code="ALREADY_USED",
-        ), 410
+            error_code="ALREADY_ANSWERED",
+            already_answered=True,
+        )
 
     except TokenExpiredError as exc:
-        return render_template(
-            "adjustment_status.html",
-            req=None,
-            error_message=str(exc),
-            error_code="EXPIRED",
-        ), 410
+        return _render_respond(410, error_message=str(exc), error_code="EXPIRED")
 
     except SlotConflictError as exc:
-        return render_template(
-            "adjustment_status.html",
-            req=None,
-            error_message=str(exc),
-            error_code="CONFLICT",
-        ), 409
+        return _render_respond(409, error_message=str(exc), error_code="CONFLICT")
 
-    except TokenSecurityError as exc:
-        return render_template(
-            "adjustment_status.html",
-            req=None,
+    except ValidationError as exc:
+        # An unknown token must stay a 404, even with a bad decision value
+        try:
+            record = get_request_by_approval_token(token=token, db_conn=db)
+        except TokenNotFoundError as missing:
+            return _render_respond(404, error_message=str(missing), error_code="NOT_FOUND")
+        return _render_respond(
+            400,
+            req=record,
             error_message=str(exc),
-            error_code="INVALID_TOKEN",
-        ), 400
+            error_code="VALIDATION_ERROR",
+            already_answered=record["status"] != "PENDING_FACULTY",
+        )
 
 
 @class_adjustment_bp.route("/status/<request_uuid>", methods=["GET"])
@@ -333,20 +341,17 @@ def request_status(request_uuid: str):
         return render_template(
             "adjustment_status.html",
             req=None,
+            approval_url=None,
             error_message="Adjustment request was not found.",
             error_code="NOT_FOUND",
         ), 404
 
-    fallback_links = (
-        session.get(f"adj_links_{request_uuid.strip()}")
-        if req_row["status"] == "PENDING_FACULTY"
-        else None
-    )
+    req_dict = dict(req_row)
 
     return render_template(
         "adjustment_status.html",
-        req=dict(req_row),
-        fallback_links=fallback_links,
+        req=req_dict,
+        approval_url=_build_approval_url(req_dict),
         error_message=None,
         error_code=None,
     )

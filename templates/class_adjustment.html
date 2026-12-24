@@ -5,7 +5,7 @@
   <div class="mb-3">
     <h2 class="fw-bold lumina-heading mb-1">Temporary Class Adjustments</h2>
     <p class="text-muted mb-0">
-      Request a date-specific class takeover from an available colleague. Changes apply only after Faculty-2 accepts via email and the Coordinator approves, and automatically revert once the class finishes.
+      Request a date-specific class takeover from an available colleague. Share the generated approval link directly with Faculty-2; changes apply after they accept and the Coordinator approves, and automatically revert once the class finishes.
     </p>
   </div>
 
@@ -67,9 +67,7 @@
         <select name="target_faculty_id" id="targetSelect" class="form-select" required>
           <option value="">-- Select Substitute Faculty --</option>
           {% for f in all_faculty %}
-          <option value="{{ f.id }}">
-            {{ f.id }} – {{ f.name }}{% if not f.email %} (No email on file){% endif %}
-          </option>
+          <option value="{{ f.id }}">{{ f.id }} – {{ f.name }}</option>
           {% endfor %}
         </select>
       </div>
@@ -88,7 +86,7 @@
 
       <div class="col-12 col-md-2 d-grid">
         <button type="submit" class="btn btn-primary">
-          <i class="fa-solid fa-paper-plane me-1"></i> Send Request
+          <i class="fa-solid fa-link me-1"></i> Create Link
         </button>
       </div>
     </form>
@@ -128,7 +126,12 @@
               <div class="small text-muted">Period {{ item.period }} ({{ period_timings.get(item.period) }})</div>
             </td>
             <td>{{ item.requester_name }} <span class="text-muted small">({{ item.requester_faculty_id }})</span></td>
-            <td class="fw-semibold">{{ item.target_name }} <span class="text-muted small">({{ item.target_faculty_id }})</span></td>
+            <td class="fw-semibold">
+              {{ item.target_name }} <span class="text-muted small">({{ item.target_faculty_id }})</span>
+              {% if item.faculty_response_message %}
+              <div class="small text-muted fw-normal">Note: {{ item.faculty_response_message }}</div>
+              {% endif %}
+            </td>
             <td>{{ item.subject_details }}</td>
             <td class="small text-muted text-nowrap">{{ item.faculty_responded_at }}</td>
             <td class="text-end text-nowrap">
@@ -224,11 +227,23 @@
             <td>{{ r.target_name }}</td>
             <td>{{ r.subject_details }}</td>
             <td>
-              <span class="badge {% if r.status == 'REVOKED' %}bg-danger{% elif r.status == 'APPROVED' %}bg-success{% else %}bg-secondary{% endif %}">
+              <span class="badge {% if r.status in ('FACULTY_ACCEPTED', 'APPROVED') %}bg-success{% elif r.status in ('FACULTY_REJECTED', 'COORDINATOR_REJECTED', 'REVOKED') %}bg-danger{% else %}bg-secondary{% endif %}">
                 {{ r.status }}
               </span>
+              {% if r.faculty_response_message %}
+              <div class="small text-muted">{{ r.faculty_response_message }}</div>
+              {% endif %}
             </td>
             <td class="text-end text-nowrap">
+              {% if r.status == 'PENDING_FACULTY' and r.approval_url %}
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-success me-1 js-copy-approval-link"
+                data-link="{{ r.approval_url }}"
+              >
+                <i class="fa-regular fa-copy me-1"></i> Copy Link
+              </button>
+              {% endif %}
               <a
                 href="{{ url_for('class_adjustment.request_status', request_uuid=r.request_uuid) }}"
                 class="btn btn-sm btn-outline-primary"
@@ -344,6 +359,23 @@
 
     [reqSel, dateInput, periodSel].forEach(function (el) {
       if (el) el.addEventListener("change", refreshSlotPreview);
+    });
+
+    document.querySelectorAll(".js-copy-approval-link").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const url = btn.getAttribute("data-link");
+        if (!url) return;
+        try {
+          await navigator.clipboard.writeText(url);
+          btn.innerHTML = '<i class="fa-solid fa-check me-1"></i> Copied';
+          setTimeout(function () {
+            btn.innerHTML = '<i class="fa-regular fa-copy me-1"></i> Copy Link';
+          }, 2000);
+        } catch (e) {
+          // Clipboard is unavailable on plain http: show the link to copy by hand
+          window.prompt("Copy this approval link:", url);
+        }
+      });
     });
 
     const revokeModalEl = document.getElementById("revokeRequestModal");

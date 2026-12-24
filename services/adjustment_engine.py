@@ -54,6 +54,10 @@ class TokenExpiredError(TokenSecurityError):
 class TokenAlreadyUsedError(TokenSecurityError):
     """Raised when a single-use action token is replayed after resolution."""
 
+    def __init__(self, message: str, request_record: dict | None = None):
+        super().__init__(message)
+        self.request_record = request_record
+
 
 class SlotConflictError(AdjustmentError):
     """Raised when a faculty member already holds a conflicting adjustment for that date & period."""
@@ -66,6 +70,11 @@ def get_local_now(now=None):
             return now.astimezone(ZoneInfo(APP_TIMEZONE_NAME)).replace(tzinfo=None)
         return now
     return datetime.now(ZoneInfo(APP_TIMEZONE_NAME)).replace(tzinfo=None)
+
+
+def generate_approval_token() -> str:
+    """Return a 256-bit random, URL-safe approval token."""
+    return secrets.token_urlsafe(32)
 
 
 def ensure_adjustment_schema(db_conn):
@@ -96,11 +105,14 @@ def ensure_adjustment_schema(db_conn):
                 subject_details TEXT NOT NULL,
                 reason TEXT DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'PENDING_FACULTY',
+                approval_token TEXT UNIQUE,
                 accept_token_hash TEXT UNIQUE NOT NULL,
                 reject_token_hash TEXT UNIQUE NOT NULL,
                 token_expires_at TIMESTAMP NOT NULL,
                 token_used_at TIMESTAMP,
                 faculty_responded_at TIMESTAMP,
+                faculty_response_message TEXT DEFAULT '',
+                responded_by TEXT DEFAULT '',
                 coordinator_reviewed_by TEXT,
                 coordinator_reviewed_at TIMESTAMP,
                 coordinator_note TEXT DEFAULT '',
@@ -126,6 +138,29 @@ def ensure_adjustment_schema(db_conn):
             );
             """
         )
+
+        # Minimal schema extension for existing databases
+        cursor.execute(
+            """
+            ALTER TABLE class_adjustment_requests
+            ADD COLUMN IF NOT EXISTS approval_token TEXT UNIQUE,
+            ADD COLUMN IF NOT EXISTS faculty_response_message TEXT DEFAULT '',
+            ADD COLUMN IF NOT EXISTS responded_by TEXT DEFAULT '';
+            """
+        )
+
+        # Give still-open requests created before this change their own token
+        cursor.execute(
+            """
+            SELECT id FROM class_adjustment_requests
+            WHERE status = 'PENDING_FACULTY' AND approval_token IS NULL;
+            """
+        )
+        for row in cursor.fetchall():
+            cursor.execute(
+                "UPDATE class_adjustment_requests SET approval_token = %s WHERE id = %s;",
+                (generate_approval_token(), row["id"]),
+            )
 
         # Only rewrite the CHECK constraint when 'REVOKED' is missing.
         # Avoids a blocking ACCESS EXCLUSIVE lock on every app start.
@@ -459,12 +494,6 @@ def create_adjustment_request(
         if not target:
             raise ValidationError("Substitute faculty member was not found.")
 
-        if not target.get("email") or not str(target["email"]).strip():
-            raise ValidationError(
-                f"{target['name']} ({target['id']}) does not have an email address on file. "
-                "Please import the Emails sheet first."
-            )
-
         # Verify Faculty-1 actually has an occupied class in that slot
         cursor.execute(
             """
@@ -552,6 +581,7 @@ def create_adjustment_request(
             )
 
         request_uuid = secrets.token_urlsafe(16)
+        approval_token = generate_approval_token()
         raw_accept_secret = secrets.token_urlsafe(32)
         raw_reject_secret = secrets.token_urlsafe(32)
 
@@ -587,13 +617,14 @@ def create_adjustment_request(
                 subject_details,
                 reason,
                 status,
+                approval_token,
                 accept_token_hash,
                 reject_token_hash,
                 token_expires_at,
                 created_at,
                 updated_at
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'PENDING_FACULTY', %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'PENDING_FACULTY', %s, %s, %s, %s, %s, %s)
             RETURNING *;
             """,
             (
@@ -605,6 +636,7 @@ def create_adjustment_request(
                 period_num,
                 req_slot["subject_details"],
                 (reason or "").strip(),
+                approval_token,
                 _hash_secret(raw_accept_secret),
                 _hash_secret(raw_reject_secret),
                 token_expires_at,
@@ -618,7 +650,7 @@ def create_adjustment_request(
     created["requester_name"] = requester["name"]
     created["requester_email"] = requester.get("email")
     created["target_name"] = target["name"]
-    created["target_email"] = target["email"]
+    created["target_email"] = target.get("email")
     created["accept_token"] = accept_token
     created["reject_token"] = reject_token
     return created
@@ -774,6 +806,178 @@ def process_faculty_token_action(token: str, secret_key: str, db_conn, now=None)
         db_conn.commit()
         updated["requester_name"] = req_row["requester_name"]
         updated["target_name"] = req_row["target_name"]
+        return updated
+
+    except psycopg2.IntegrityError as exc:
+        db_conn.rollback()
+        raise SlotConflictError(
+            "Concurrent conflict: another request for this date and period was accepted first."
+        ) from exc
+
+
+def get_request_by_approval_token(token: str, db_conn, now=None) -> dict:
+    """Look up an adjustment request by its shareable approval token."""
+    clean_token = (token or "").strip()
+    if not clean_token:
+        raise TokenNotFoundError("Approval link was not found.")
+
+    expire_stale_requests(db_conn, now=get_local_now(now))
+
+    with db_conn.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT r.*,
+                   req_f.name AS requester_name,
+                   tgt_f.name AS target_name
+            FROM class_adjustment_requests r
+            JOIN faculty req_f ON req_f.id = r.requester_faculty_id
+            JOIN faculty tgt_f ON tgt_f.id = r.target_faculty_id
+            WHERE r.approval_token = %s;
+            """,
+            (clean_token,),
+        )
+        row = cursor.fetchone()
+
+    if not row:
+        raise TokenNotFoundError("Approval link is invalid or does not exist.")
+
+    return dict(row)
+
+
+def record_approval_link_decision(
+    token: str,
+    decision: str,
+    db_conn,
+    message: str = "",
+    responded_by: str = "",
+    now=None,
+) -> dict:
+    """
+    Record Faculty-2's single Accept or Reject decision made through the approval link.
+    Any second submission raises TokenAlreadyUsedError and changes nothing.
+    """
+    clean_token = (token or "").strip()
+    if not clean_token:
+        raise TokenNotFoundError("Approval link was not found.")
+
+    norm_decision = (decision or "").strip().lower()
+    if norm_decision not in ("accept", "reject"):
+        raise ValidationError("Please choose either Accept or Reject.")
+
+    current_dt = get_local_now(now)
+
+    try:
+        with db_conn.cursor() as cursor:
+            # Row lock: two simultaneous submissions are processed one after the other
+            cursor.execute(
+                """
+                SELECT r.*,
+                       req_f.name AS requester_name,
+                       tgt_f.name AS target_name
+                FROM class_adjustment_requests r
+                JOIN faculty req_f ON req_f.id = r.requester_faculty_id
+                JOIN faculty tgt_f ON tgt_f.id = r.target_faculty_id
+                WHERE r.approval_token = %s
+                FOR UPDATE OF r;
+                """,
+                (clean_token,),
+            )
+            req_row = cursor.fetchone()
+            if not req_row:
+                db_conn.rollback()
+                raise TokenNotFoundError("Approval link is invalid or does not exist.")
+
+            existing = dict(req_row)
+
+            if existing["token_used_at"] is not None or existing["status"] != "PENDING_FACULTY":
+                db_conn.rollback()
+                raise TokenAlreadyUsedError(
+                    f"This request has already been resolved (status: {existing['status']}).",
+                    request_record=existing,
+                )
+
+            _, class_end_dt = get_period_window(existing["adjustment_date"], int(existing["period"]))
+            if current_dt >= existing["token_expires_at"] or current_dt >= class_end_dt:
+                cursor.execute(
+                    """
+                    UPDATE class_adjustment_requests
+                    SET status = 'EXPIRED', updated_at = %s
+                    WHERE id = %s;
+                    """,
+                    (current_dt, existing["id"]),
+                )
+                db_conn.commit()
+                raise TokenExpiredError("This approval link has expired.")
+
+            if norm_decision == "accept":
+                slot = (
+                    existing["adjustment_date"],
+                    existing["period"],
+                    existing["target_faculty_id"],
+                    existing["requester_faculty_id"],
+                )
+                cursor.execute(
+                    """
+                    SELECT id FROM class_adjustment_requests
+                    WHERE adjustment_date = %s
+                      AND period = %s
+                      AND status IN ('FACULTY_ACCEPTED', 'APPROVED')
+                      AND (target_faculty_id = %s OR requester_faculty_id = %s)
+                    FOR UPDATE;
+                    """,
+                    slot,
+                )
+                conflict = cursor.fetchone()
+                if not conflict:
+                    cursor.execute(
+                        """
+                        SELECT id FROM timetable_adjustments
+                        WHERE adjustment_date = %s
+                          AND period = %s
+                          AND (faculty_id = %s OR original_faculty_id = %s)
+                        FOR UPDATE;
+                        """,
+                        slot,
+                    )
+                    conflict = cursor.fetchone()
+                if conflict:
+                    db_conn.rollback()
+                    raise SlotConflictError(
+                        "Cannot accept: another class adjustment already occupies this date and period."
+                    )
+
+            new_status = "FACULTY_ACCEPTED" if norm_decision == "accept" else "FACULTY_REJECTED"
+            responder = (
+                (responded_by or "").strip()
+                or f"{existing['target_name']} ({existing['target_faculty_id']})"
+            )
+            cursor.execute(
+                """
+                UPDATE class_adjustment_requests
+                SET status = %s,
+                    faculty_response_message = %s,
+                    responded_by = %s,
+                    token_used_at = %s,
+                    faculty_responded_at = %s,
+                    updated_at = %s
+                WHERE id = %s
+                RETURNING *;
+                """,
+                (
+                    new_status,
+                    (message or "").strip(),
+                    responder,
+                    current_dt,
+                    current_dt,
+                    current_dt,
+                    existing["id"],
+                ),
+            )
+            updated = dict(cursor.fetchone())
+
+        db_conn.commit()
+        updated["requester_name"] = existing["requester_name"]
+        updated["target_name"] = existing["target_name"]
         return updated
 
     except psycopg2.IntegrityError as exc:
