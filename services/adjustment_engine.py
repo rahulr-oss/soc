@@ -140,13 +140,21 @@ def ensure_adjustment_schema(db_conn):
             """
         )
 
-        # Ensure existing databases include 'REVOKED' and the shareable approval columns
+        # Drop any legacy/auto-named status CHECK constraints before adding 'REVOKED'
         cursor.execute(
             """
-            ALTER TABLE class_adjustment_requests
-            DROP CONSTRAINT IF EXISTS chk_adj_valid_status;
+            SELECT conname
+            FROM pg_constraint
+            WHERE conrelid = 'class_adjustment_requests'::regclass
+              AND contype = 'c'
+              AND pg_get_constraintdef(oid) ILIKE '%status%';
             """
         )
+        for c_row in cursor.fetchall():
+            cursor.execute(
+                f'ALTER TABLE class_adjustment_requests DROP CONSTRAINT IF EXISTS "{c_row["conname"]}";'
+            )
+
         cursor.execute(
             """
             ALTER TABLE class_adjustment_requests
@@ -862,48 +870,61 @@ def revoke_adjustment_request(
     revoked_by: str = "",
     reason: str = "",
     now=None,
+    **kwargs,
 ) -> dict:
     """
     Cancel/revoke an open or approved class adjustment request, invalidating any pending
     approval link and restoring both faculty timetables immediately if already approved.
+
+    Unless bypass_emp_check=True (coordinator), requester_faculty_id must match Faculty-1.
     """
     clean_uuid = (request_uuid or "").strip()
     if not clean_uuid:
         raise ValidationError("Adjustment request reference is required.")
 
     current_dt = get_local_now(now)
-    with db_conn.cursor() as cursor:
-        cursor.execute(
-            """
-            SELECT r.*,
-                   req_f.name AS requester_name,
-                   tgt_f.name AS target_name
-            FROM class_adjustment_requests r
-            JOIN faculty req_f ON req_f.id = r.requester_faculty_id
-            JOIN faculty tgt_f ON tgt_f.id = r.target_faculty_id
-            WHERE r.request_uuid = %s
-            FOR UPDATE OF r;
-            """,
-            (clean_uuid,),
-        )
-        req_row = cursor.fetchone()
-        if not req_row:
-            db_conn.rollback()
-            raise ValidationError("Adjustment request not found.")
-
-        if req_row["status"] in (
-            "FACULTY_REJECTED",
-            "COORDINATOR_REJECTED",
-            "EXPIRED",
-            "COMPLETED",
-            "REVOKED",
-        ):
-            db_conn.rollback()
-            raise ValidationError(
-                f"Cannot revoke request in status {req_row['status']}."
+    try:
+        with db_conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT r.*,
+                       req_f.name AS requester_name,
+                       tgt_f.name AS target_name
+                FROM class_adjustment_requests r
+                JOIN faculty req_f ON req_f.id = r.requester_faculty_id
+                JOIN faculty tgt_f ON tgt_f.id = r.target_faculty_id
+                WHERE r.request_uuid = %s
+                FOR UPDATE OF r;
+                """,
+                (clean_uuid,),
             )
+            req_row = cursor.fetchone()
+            if not req_row:
+                db_conn.rollback()
+                raise ValidationError("Adjustment request not found.")
 
-        if req_row["status"] == "APPROVED":
+            # Only Faculty-1 (by Emp ID) or a coordinator may revoke
+            if not kwargs.get("bypass_emp_check"):
+                emp_id = str(kwargs.get("requester_faculty_id") or "").strip()
+                if emp_id.casefold() != req_row["requester_faculty_id"].strip().casefold():
+                    db_conn.rollback()
+                    raise ValidationError(
+                        "Enter the Emp ID of the requesting faculty (Faculty-1) to revoke."
+                    )
+
+            if req_row["status"] in (
+                "FACULTY_REJECTED",
+                "COORDINATOR_REJECTED",
+                "EXPIRED",
+                "COMPLETED",
+                "REVOKED",
+            ):
+                db_conn.rollback()
+                raise ValidationError(
+                    f"Cannot revoke request in status {req_row['status']}."
+                )
+
+            # Remove any active timetable adjustment so both timetables revert immediately
             cursor.execute(
                 """
                 DELETE FROM timetable_adjustments
@@ -912,23 +933,29 @@ def revoke_adjustment_request(
                 (req_row["id"],),
             )
 
-        cursor.execute(
-            """
-            UPDATE class_adjustment_requests
-            SET status = 'REVOKED',
-                token_used_at = COALESCE(token_used_at, %s),
-                updated_at = %s
-            WHERE id = %s
-            RETURNING *;
-            """,
-            (current_dt, current_dt, req_row["id"]),
-        )
-        updated = dict(cursor.fetchone())
+            cursor.execute(
+                """
+                UPDATE class_adjustment_requests
+                SET status = 'REVOKED',
+                    token_used_at = COALESCE(token_used_at, %s),
+                    updated_at = %s
+                WHERE id = %s
+                RETURNING *;
+                """,
+                (current_dt, current_dt, req_row["id"]),
+            )
+            updated = dict(cursor.fetchone())
 
-    db_conn.commit()
-    updated["requester_name"] = req_row["requester_name"]
-    updated["target_name"] = req_row["target_name"]
-    return updated
+        db_conn.commit()
+        updated["requester_name"] = req_row["requester_name"]
+        updated["target_name"] = req_row["target_name"]
+        return updated
+
+    except AdjustmentError:
+        raise
+    except Exception as exc:
+        db_conn.rollback()
+        raise ValidationError(f"Unable to revoke request: {exc}") from exc
 
 
 def coordinator_review_request(

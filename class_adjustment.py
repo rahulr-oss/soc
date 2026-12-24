@@ -393,30 +393,32 @@ def coordinator_decide(request_uuid: str, decision: str):
 @class_adjustment_bp.route("/revoke/<request_uuid>", methods=["POST"])
 def revoke_request(request_uuid: str):
     db = _db()
-    emp_id_input = request.form.get("requester_faculty_id", "").strip()
     is_coordinator = session.get("coordinator_logged_in") is True
-    next_page = request.form.get("next", "").strip()
+    actor = session.get("coordinator_user", "coordinator") if is_coordinator else "faculty"
+    reason = request.form.get("reason", "").strip()
+    next_url = request.form.get("next", "").strip()
+    # Only allow paths on this site ("//host" and "/\\host" lead elsewhere)
+    if not next_url.startswith("/") or next_url.startswith("//") or "\\" in next_url:
+        next_url = url_for("class_adjustment.index")
 
     try:
         updated = revoke_adjustment_request(
             request_uuid=request_uuid,
-            requester_faculty_id=emp_id_input,
             db_conn=db,
+            revoked_by=actor,
+            reason=reason,
+            requester_faculty_id=request.form.get("requester_faculty_id", "").strip(),
             bypass_emp_check=is_coordinator,
         )
         flash(
-            f"Revoked class adjustment request for {updated['adjustment_date']} "
-            f"(Period {updated['period']}). Both timetables are normal.",
+            f"Revoked adjustment for {updated['requester_name']} ({updated['adjustment_date']}, "
+            f"Period {updated['period']}). Both timetables are restored.",
             "info",
         )
     except AdjustmentError as exc:
         flash(str(exc), "danger")
 
-    if next_page == "index":
-        return redirect(url_for("class_adjustment.index"))
-    return redirect(
-        url_for("class_adjustment.request_status", request_uuid=request_uuid.strip())
-    )
+    return redirect(next_url)
 
 
 @class_adjustment_bp.route("/delete/<request_uuid>", methods=["POST"])
