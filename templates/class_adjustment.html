@@ -213,7 +213,7 @@
             <th>Faculty-2</th>
             <th>Class</th>
             <th>Status</th>
-            <th class="text-end">Details</th>
+            <th class="text-end">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -223,14 +223,29 @@
             <td>{{ r.requester_name }}</td>
             <td>{{ r.target_name }}</td>
             <td>{{ r.subject_details }}</td>
-            <td><span class="badge bg-secondary">{{ r.status }}</span></td>
-            <td class="text-end">
+            <td>
+              <span class="badge {% if r.status == 'REVOKED' %}bg-danger{% elif r.status == 'APPROVED' %}bg-success{% else %}bg-secondary{% endif %}">
+                {{ r.status }}
+              </span>
+            </td>
+            <td class="text-end text-nowrap">
               <a
                 href="{{ url_for('class_adjustment.request_status', request_uuid=r.request_uuid) }}"
                 class="btn btn-sm btn-outline-primary"
               >
                 Status
               </a>
+              {% if r.status in ('PENDING_FACULTY', 'FACULTY_ACCEPTED', 'APPROVED') %}
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-danger ms-1 js-revoke-btn"
+                data-revoke-url="{{ url_for('class_adjustment.revoke_request', request_uuid=r.request_uuid) }}"
+                data-requester-name="{{ r.requester_name }}"
+                data-slot-info="{{ r.adjustment_date }} (Period {{ r.period }})"
+              >
+                Revoke
+              </button>
+              {% endif %}
             </td>
           </tr>
           {% endfor %}
@@ -240,6 +255,52 @@
     {% else %}
     <p class="text-muted small mb-0">No adjustment requests have been submitted yet.</p>
     {% endif %}
+  </div>
+</div>
+
+<!-- Revoke Confirmation Modal -->
+<div class="modal fade" id="revokeRequestModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="POST" id="revokeModalForm">
+        <input type="hidden" name="next" value="index" />
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold">
+            <i class="fa-solid fa-rotate-left text-danger me-2"></i>Revoke Adjustment Request
+          </h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="small mb-3">
+            Cancel the takeover request made by <strong id="revokeRequesterLabel"></strong> for
+            <strong id="revokeSlotLabel"></strong>?
+          </p>
+          {% if not coordinator_logged_in %}
+          <div>
+            <label class="form-label fw-semibold small text-muted mb-1">
+              Confirm Faculty-1 Emp ID
+            </label>
+            <input
+              type="text"
+              name="requester_faculty_id"
+              id="revokeEmpIdInput"
+              class="form-control"
+              placeholder="Enter your Emp ID"
+              required
+            />
+          </div>
+          {% endif %}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">
+            Close
+          </button>
+          <button type="submit" class="btn btn-sm btn-danger">
+            <i class="fa-solid fa-ban me-1"></i> Confirm Revoke
+          </button>
+        </div>
+      </form>
+    </div>
   </div>
 </div>
 
@@ -283,6 +344,23 @@
 
     [reqSel, dateInput, periodSel].forEach(function (el) {
       if (el) el.addEventListener("change", refreshSlotPreview);
+    });
+
+    const revokeModalEl = document.getElementById("revokeRequestModal");
+    const revokeForm = document.getElementById("revokeModalForm");
+    const revokeReqLabel = document.getElementById("revokeRequesterLabel");
+    const revokeSlotLabel = document.getElementById("revokeSlotLabel");
+    const revokeEmpInput = document.getElementById("revokeEmpIdInput");
+
+    document.querySelectorAll(".js-revoke-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        revokeForm.action = btn.getAttribute("data-revoke-url");
+        revokeReqLabel.textContent = btn.getAttribute("data-requester-name");
+        revokeSlotLabel.textContent = btn.getAttribute("data-slot-info");
+        if (revokeEmpInput) revokeEmpInput.value = "";
+        const modal = new bootstrap.Modal(revokeModalEl);
+        modal.show();
+      });
     });
   })();
 </script>

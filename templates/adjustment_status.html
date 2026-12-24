@@ -20,7 +20,9 @@
   <div class="card p-3 p-md-4">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
       <span class="small text-muted">Reference: <code>{{ req.request_uuid }}</code></span>
-      <span class="badge bg-primary fs-6">{{ req.status }}</span>
+      <span class="badge {% if req.status == 'REVOKED' %}bg-danger{% elif req.status == 'APPROVED' %}bg-success{% else %}bg-primary{% endif %} fs-6">
+        {{ req.status }}
+      </span>
     </div>
 
     {% if req.status == 'PENDING_FACULTY' %}
@@ -35,9 +37,21 @@
     <div class="alert alert-success small">
       Approved and active for <strong>{{ req.adjustment_date }}</strong>. Automatically reverts to original timetables after the class ends.
     </div>
+    {% elif req.status == 'REVOKED' %}
+    <div class="alert alert-secondary small">
+      Revoked by <strong>{{ req.requester_name }}</strong>. Email approval links have been invalidated and both timetables remain unchanged.
+    </div>
     {% elif req.status == 'FACULTY_REJECTED' %}
     <div class="alert alert-secondary small">
       Rejected by <strong>{{ req.target_name }}</strong>. Both timetables remain untouched.
+    </div>
+    {% elif req.status == 'COORDINATOR_REJECTED' %}
+    <div class="alert alert-secondary small">
+      Declined by the Coordinator. Both timetables remain untouched.
+    </div>
+    {% elif req.status == 'EXPIRED' %}
+    <div class="alert alert-secondary small">
+      This request expired before completion. Both timetables remain untouched.
     </div>
     {% elif req.status == 'COMPLETED' %}
     <div class="alert alert-secondary small">
@@ -73,6 +87,43 @@
         </tr>
       </tbody>
     </table>
+
+    {% if req.status in ('PENDING_FACULTY', 'FACULTY_ACCEPTED', 'APPROVED') %}
+    <div class="mt-4 pt-3 border-top">
+      <h6 class="fw-bold text-danger mb-2">
+        <i class="fa-solid fa-rotate-left me-1"></i> Revoke Adjustment Request
+      </h6>
+      <p class="small text-muted mb-2">
+        Need to cancel this takeover? Revoking invalidates pending email links and immediately restores normal timetables.
+      </p>
+      <form
+        method="POST"
+        action="{{ url_for('class_adjustment.revoke_request', request_uuid=req.request_uuid) }}"
+        class="row g-2 align-items-center"
+      >
+        {% if not coordinator_logged_in %}
+        <div class="col-12 col-sm-7">
+          <input
+            type="text"
+            name="requester_faculty_id"
+            class="form-control form-control-sm"
+            placeholder="Enter Faculty-1 Emp ID to confirm"
+            required
+          />
+        </div>
+        {% endif %}
+        <div class="col-12 col-sm-auto">
+          <button
+            type="submit"
+            class="btn btn-sm btn-outline-danger"
+            onclick="return confirm('Are you sure you want to revoke this class adjustment request?');"
+          >
+            <i class="fa-solid fa-ban me-1"></i> Revoke Request
+          </button>
+        </div>
+      </form>
+    </div>
+    {% endif %}
   </div>
   {% endif %}
 </div>

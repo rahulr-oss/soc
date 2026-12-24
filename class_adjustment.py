@@ -29,6 +29,7 @@ from services.adjustment_engine import (
     get_local_now,
     parse_adjustment_date,
     process_faculty_token_action,
+    revoke_adjustment_request,
 )
 from services.availability_engine import search_availability
 from services.email_service import send_adjustment_request_email
@@ -368,6 +369,35 @@ def coordinator_decide(request_uuid: str, decision: str):
         flash(str(exc), "danger")
 
     return redirect(url_for("class_adjustment.index"))
+
+
+@class_adjustment_bp.route("/revoke/<request_uuid>", methods=["POST"])
+def revoke_request(request_uuid: str):
+    db = _db()
+    emp_id_input = request.form.get("requester_faculty_id", "").strip()
+    is_coordinator = session.get("coordinator_logged_in") is True
+    next_page = request.form.get("next", "").strip()
+
+    try:
+        updated = revoke_adjustment_request(
+            request_uuid=request_uuid,
+            requester_faculty_id=emp_id_input,
+            db_conn=db,
+            bypass_emp_check=is_coordinator,
+        )
+        flash(
+            f"Revoked class adjustment request for {updated['adjustment_date']} "
+            f"(Period {updated['period']}). Both timetables are normal.",
+            "info",
+        )
+    except AdjustmentError as exc:
+        flash(str(exc), "danger")
+
+    if next_page == "index":
+        return redirect(url_for("class_adjustment.index"))
+    return redirect(
+        url_for("class_adjustment.request_status", request_uuid=request_uuid.strip())
+    )
 
 
 @class_adjustment_bp.route("/maintenance/expire", methods=["POST"])

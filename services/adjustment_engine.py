@@ -116,10 +116,34 @@ def ensure_adjustment_schema(db_conn):
                             'APPROVED',
                             'COORDINATOR_REJECTED',
                             'EXPIRED',
-                            'COMPLETED'
+                            'COMPLETED',
+                            'REVOKED'
                         )
                     )
             );
+            """
+        )
+
+        # Ensure existing Neon tables accept the new 'REVOKED' status
+        cursor.execute(
+            """
+            ALTER TABLE class_adjustment_requests
+            DROP CONSTRAINT IF EXISTS chk_adj_valid_status;
+
+            ALTER TABLE class_adjustment_requests
+            ADD CONSTRAINT chk_adj_valid_status
+                CHECK (
+                    status IN (
+                        'PENDING_FACULTY',
+                        'FACULTY_ACCEPTED',
+                        'FACULTY_REJECTED',
+                        'APPROVED',
+                        'COORDINATOR_REJECTED',
+                        'EXPIRED',
+                        'COMPLETED',
+                        'REVOKED'
+                    )
+                );
             """
         )
 
@@ -906,3 +930,96 @@ def get_active_adjustments_for_faculty(faculty_id: str, db_conn, now=None) -> di
             handed_over.append(item)
 
     return {"taken_over": taken_over, "handed_over": handed_over}
+
+
+def revoke_adjustment_request(
+    request_uuid: str,
+    requester_faculty_id: str,
+    db_conn,
+    bypass_emp_check: bool = False,
+    now=None,
+) -> dict:
+    """
+    Allow Requesting Faculty (Faculty-1) to revoke a pending, accepted, or active approved
+    adjustment request before the class ends. Invalidates email tokens and reverts any
+    active timetable_adjustments entry.
+    """
+    current_dt = get_local_now(now)
+    expire_stale_requests(db_conn, now=current_dt)
+
+    req_uuid = (request_uuid or "").strip()
+    entered_emp_id = (requester_faculty_id or "").strip()
+
+    if not bypass_emp_check and not entered_emp_id:
+        raise ValidationError("Please enter Faculty-1 Emp ID to confirm revocation.")
+
+    with db_conn.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT r.*,
+                   req_f.name AS requester_name,
+                   tgt_f.name AS target_name
+            FROM class_adjustment_requests r
+            JOIN faculty req_f ON req_f.id = r.requester_faculty_id
+            JOIN faculty tgt_f ON tgt_f.id = r.target_faculty_id
+            WHERE r.request_uuid = %s
+            FOR UPDATE OF r;
+            """,
+            (req_uuid,),
+        )
+        req_row = cursor.fetchone()
+
+        if not req_row:
+            db_conn.rollback()
+            raise ValidationError("Adjustment request was not found.")
+
+        if (
+            not bypass_emp_check
+            and req_row["requester_faculty_id"].strip().lower() != entered_emp_id.lower()
+        ):
+            db_conn.rollback()
+            raise ValidationError(
+                "Entered Emp ID does not match the Requesting Faculty (Faculty-1) for this request."
+            )
+
+        if req_row["status"] not in ("PENDING_FACULTY", "FACULTY_ACCEPTED", "APPROVED"):
+            db_conn.rollback()
+            raise ValidationError(
+                f"Cannot revoke this request because its status is already {req_row['status']}."
+            )
+
+        if req_row["status"] == "APPROVED":
+            _, class_end_dt = get_period_window(
+                req_row["adjustment_date"], int(req_row["period"])
+            )
+            if class_end_dt <= current_dt:
+                db_conn.rollback()
+                raise ValidationError(
+                    "Cannot revoke: the scheduled class window has already ended."
+                )
+
+            cursor.execute(
+                """
+                DELETE FROM timetable_adjustments
+                WHERE request_id = %s;
+                """,
+                (req_row["id"],),
+            )
+
+        cursor.execute(
+            """
+            UPDATE class_adjustment_requests
+            SET status = 'REVOKED',
+                token_used_at = COALESCE(token_used_at, %s),
+                updated_at = %s
+            WHERE id = %s
+            RETURNING *;
+            """,
+            (current_dt, current_dt, req_row["id"]),
+        )
+        updated = dict(cursor.fetchone())
+
+    db_conn.commit()
+    updated["requester_name"] = req_row["requester_name"]
+    updated["target_name"] = req_row["target_name"]
+    return updated
