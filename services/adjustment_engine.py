@@ -122,7 +122,7 @@ def ensure_adjustment_schema(db_conn):
                 CONSTRAINT chk_adj_distinct_faculty
                     CHECK (requester_faculty_id <> target_faculty_id),
                 CONSTRAINT chk_adj_valid_period
-                    CHECK (period BETWEEN 1 AND 8 AND period <> 4),
+                    CHECK (period BETWEEN 1 AND 8),
                 CONSTRAINT chk_adj_valid_status
                     CHECK (
                         status IN (
@@ -139,6 +139,34 @@ def ensure_adjustment_schema(db_conn):
             );
             """
         )
+
+        # Upgrade legacy period CHECK constraint so Period 4 is allowed
+        cursor.execute(
+            """
+            SELECT conname, pg_get_constraintdef(oid) AS condef
+            FROM pg_constraint
+            WHERE conrelid = 'class_adjustment_requests'::regclass
+              AND contype = 'c'
+              AND pg_get_constraintdef(oid) ILIKE '%period%';
+            """
+        )
+        period_constraints = cursor.fetchall()
+        needs_period_upgrade = any(
+            "<> 4" in (c["condef"] or "") or "!= 4" in (c["condef"] or "")
+            for c in period_constraints
+        )
+        if needs_period_upgrade:
+            for c_row in period_constraints:
+                cursor.execute(
+                    f'ALTER TABLE class_adjustment_requests DROP CONSTRAINT IF EXISTS "{c_row["conname"]}";'
+                )
+            cursor.execute(
+                """
+                ALTER TABLE class_adjustment_requests
+                ADD CONSTRAINT chk_adj_valid_period
+                    CHECK (period BETWEEN 1 AND 8);
+                """
+            )
 
         # Drop any legacy/auto-named status CHECK constraints before adding 'REVOKED'
         cursor.execute(
@@ -335,8 +363,8 @@ def verify_action_token(token: str, secret_key: str, now=None) -> dict:
 
 
 def get_period_window(adjustment_date: date, period: int):
-    if period not in PERIOD_TIME_WINDOWS or period == 4:
-        raise ValidationError("Selected period is invalid or is the Lunch break.")
+    if period not in PERIOD_TIME_WINDOWS:
+        raise ValidationError("Selected period is invalid.")
     start_t, end_t = PERIOD_TIME_WINDOWS[period]
     return (
         datetime.combine(adjustment_date, start_t),
@@ -1126,6 +1154,7 @@ def get_active_adjustments_for_faculty(faculty_id: str, db_conn, now=None) -> di
             handed_over.append(item)
 
     return {"taken_over": taken_over, "handed_over": handed_over}
+
 
 def delete_adjustment_request(request_uuid: str, db_conn) -> dict:
     """Permanently delete a class adjustment request and any linked active timetable adjustment."""

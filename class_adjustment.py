@@ -202,7 +202,7 @@ def slot_preview():
         adj_date = parse_adjustment_date(raw_date)
         day_name = get_day_name(adj_date)
         period_num = int(raw_period)
-        if period_num not in _period_timings() or period_num == 4:
+        if period_num not in _period_timings():
             raise ValidationError("Invalid period.")
     except AdjustmentError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400

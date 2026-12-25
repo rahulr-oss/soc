@@ -49,9 +49,7 @@
         </label>
         <select name="period" id="periodSelect" class="form-select" required>
           {% for p, timing in period_timings.items() %}
-          {% if p != 4 %}
           <option value="{{ p }}">Period {{ p }} ({{ timing }})</option>
-          {% endif %}
           {% endfor %}
         </select>
       </div>
