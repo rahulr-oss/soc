@@ -29,6 +29,30 @@ def _normalize_emp_id(raw_val):
     return str(raw_val).strip()
 
 
+def _normalize_phone(raw_val):
+    """Normalize Excel numeric or text phone values into a clean string."""
+    if raw_val is None or isinstance(raw_val, bool):
+        return ""
+    if isinstance(raw_val, int):
+        return str(raw_val).strip()
+    if isinstance(raw_val, float):
+        if raw_val.is_integer():
+            return str(int(raw_val)).strip()
+        return str(raw_val).strip()
+    text = str(raw_val).strip()
+    if text.endswith(".0") and text[:-2].isdigit():
+        text = text[:-2]
+    if text.lower() in {"", "none", "nan", "n/a", "na", "-"}:
+        return ""
+    return text
+
+
+def _is_phone_header(col_name: str) -> bool:
+    return bool(
+        re.search(r"\b(ph|ph\.?\s*no|phone|mobile|mob|contact|cell|tel)\b", col_name)
+    ) or "phone" in col_name or "mobile" in col_name
+
+
 def _build_merge_map(ws):
     """Map every (row, col) in a merged range to its top-left coordinates and column span."""
     merge_map = {}
@@ -63,15 +87,15 @@ def _find_emails_sheet(wb):
 
 def _parse_emails_sheet(ws):
     """
-    Parse an Emails sheet with columns: Emp ID, Name of the Faculty, Mail ID.
-    Supports both explicit header rows and headerless 3-column sheets.
-    Returns dict: {emp_id: {"name": str, "email": str}}.
+    Parse an Emails sheet with columns: Emp ID, Name, Mail ID, Ph No.
+    Supports both explicit header rows (3 or 4 columns) and headerless sheets.
+    Returns dict: {emp_id: {"name": str, "email": str | None, "phone": str | None}}.
     """
-    email_records = {}
+    contact_records = {}
     if ws is None:
-        return email_records
+        return contact_records
 
-    id_col, name_col, mail_col = 0, 1, 2
+    id_col, name_col, mail_col, phone_col = 0, 1, 2, 3
     header_checked = False
 
     for row in ws.iter_rows(values_only=True):
@@ -85,31 +109,55 @@ def _parse_emails_sheet(ws):
             lowered = [c.lower() for c in cells]
             has_id_hdr = any("id" in c or "emp" in c for c in lowered)
             has_mail_hdr = any("mail" in c for c in lowered)
-            if has_id_hdr and has_mail_hdr:
+            has_phone_hdr = any(_is_phone_header(c) for c in lowered)
+            if has_id_hdr and (has_mail_hdr or has_phone_hdr):
+                mail_col = None
+                phone_col = None
                 for idx, col_name in enumerate(lowered):
                     if "mail" in col_name:
                         mail_col = idx
+                    elif _is_phone_header(col_name):
+                        phone_col = idx
                     elif "name" in col_name:
                         name_col = idx
                     elif "id" in col_name or "emp" in col_name:
                         id_col = idx
                 continue
 
-        emp_id = _normalize_emp_id(row[id_col] if id_col < len(row) else None)
-        emp_name = str(row[name_col]).strip() if name_col < len(row) and row[name_col] is not None else ""
-        raw_mail = str(row[mail_col]).strip().lower() if mail_col < len(row) and row[mail_col] is not None else ""
+        emp_id = _normalize_emp_id(
+            row[id_col] if id_col is not None and id_col < len(row) else None
+        )
+        emp_name = (
+            str(row[name_col]).strip()
+            if name_col is not None and name_col < len(row) and row[name_col] is not None
+            else ""
+        )
+        raw_mail = (
+            str(row[mail_col]).strip().lower()
+            if mail_col is not None and mail_col < len(row) and row[mail_col] is not None
+            else ""
+        )
+        raw_phone = (
+            _normalize_phone(row[phone_col])
+            if phone_col is not None and phone_col < len(row)
+            else ""
+        )
 
-        if not emp_id or not raw_mail:
-            continue
-        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", raw_mail):
+        valid_mail = (
+            raw_mail if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", raw_mail) else None
+        )
+        valid_phone = raw_phone or None
+
+        if not emp_id or (not valid_mail and not valid_phone):
             continue
 
-        email_records[emp_id] = {
+        contact_records[emp_id] = {
             "name": emp_name,
-            "email": raw_mail,
+            "email": valid_mail,
+            "phone": valid_phone,
         }
 
-    return email_records
+    return contact_records
 
 
 def process_excel(filepath, db_conn):
@@ -117,38 +165,39 @@ def process_excel(filepath, db_conn):
         wb = openpyxl.load_workbook(filepath, data_only=True)
         has_faculty_sheet = "Faculty Timetables" in wb.sheetnames
         emails_ws = _find_emails_sheet(wb)
-        parsed_emails = _parse_emails_sheet(emails_ws)
+        parsed_contacts = _parse_emails_sheet(emails_ws)
 
-        if not has_faculty_sheet and not parsed_emails:
+        if not has_faculty_sheet and not parsed_contacts:
             return (
                 False,
                 "Import failed: Sheet 'Faculty Timetables' or 'Emails' not found.",
             )
 
-        # Standalone Emails-only workbook import: only update faculty already in DB
-        if not has_faculty_sheet and parsed_emails:
+        # Standalone Emails-only workbook import: update email & phone for faculty already in DB
+        if not has_faculty_sheet and parsed_contacts:
             updated_count = 0
             with db_conn.cursor() as cursor:
-                for emp_id, info in parsed_emails.items():
+                for emp_id, info in parsed_contacts.items():
                     cursor.execute(
                         """
                         UPDATE faculty
-                        SET email = %s
+                        SET email = COALESCE(%s, email),
+                            phone = COALESCE(%s, phone)
                         WHERE id = %s;
                         """,
-                        (info["email"], emp_id),
+                        (info["email"], info["phone"], emp_id),
                     )
                     updated_count += cursor.rowcount
             db_conn.commit()
-            skipped_count = len(parsed_emails) - updated_count
+            skipped_count = len(parsed_contacts) - updated_count
             skipped_note = (
-                f" ({skipped_count} unmatched email ID(s) skipped)"
+                f" ({skipped_count} unmatched ID(s) skipped)"
                 if skipped_count > 0
                 else ""
             )
             return (
                 True,
-                f"Success: Updated {updated_count} faculty email record(s) in Neon PostgreSQL{skipped_note}.",
+                f"Success: Updated {updated_count} faculty contact record(s) (email/phone) in Neon PostgreSQL{skipped_note}.",
             )
 
         ws = wb["Faculty Timetables"]
@@ -235,29 +284,51 @@ def process_excel(filepath, db_conn):
                 row_idx += 1
 
         with db_conn.cursor() as cursor:
-            # Preserve previously stored emails if the current workbook lacks an Emails sheet
+            # Preserve previously stored emails & phones if the workbook lacks an Emails sheet
             cursor.execute(
-                "SELECT id, email FROM faculty WHERE email IS NOT NULL AND TRIM(email) <> '';"
+                """
+                SELECT id, email, phone
+                FROM faculty
+                WHERE (email IS NOT NULL AND TRIM(email) <> '')
+                   OR (phone IS NOT NULL AND TRIM(phone) <> '');
+                """
             )
-            existing_emails = {row["id"]: row["email"] for row in cursor.fetchall()}
+            existing_emails = {}
+            existing_phones = {}
+            for row in cursor.fetchall():
+                if row.get("email") and str(row["email"]).strip():
+                    existing_emails[row["id"]] = row["email"]
+                if row.get("phone") and str(row["phone"]).strip():
+                    existing_phones[row["id"]] = row["phone"]
 
             merged_emails = {
                 fid: email
                 for fid, email in existing_emails.items()
                 if fid in faculty_records
             }
-            matched_email_count = 0
-            for emp_id, info in parsed_emails.items():
+            merged_phones = {
+                fid: phone
+                for fid, phone in existing_phones.items()
+                if fid in faculty_records
+            }
+
+            matched_contact_count = 0
+            for emp_id, info in parsed_contacts.items():
                 if emp_id in faculty_records:
-                    merged_emails[emp_id] = info["email"]
-                    matched_email_count += 1
+                    if info["email"]:
+                        merged_emails[emp_id] = info["email"]
+                    if info["phone"]:
+                        merged_phones[emp_id] = info["phone"]
+                    matched_contact_count += 1
 
             faculty_rows = []
             for fid, fname in faculty_records.items():
                 workload = sum(
                     1 for rec in timetable_records if rec[0] == fid and rec[4] is True
                 )
-                faculty_rows.append((fid, fname, workload, merged_emails.get(fid)))
+                faculty_rows.append(
+                    (fid, fname, workload, merged_emails.get(fid), merged_phones.get(fid))
+                )
 
             cursor.execute("DELETE FROM timetable;")
             cursor.execute("DELETE FROM faculty;")
@@ -265,7 +336,7 @@ def process_excel(filepath, db_conn):
             if faculty_rows:
                 execute_values(
                     cursor,
-                    "INSERT INTO faculty (id, name, weekly_workload, email) VALUES %s",
+                    "INSERT INTO faculty (id, name, weekly_workload, email, phone) VALUES %s",
                     faculty_rows,
                 )
 
@@ -279,17 +350,21 @@ def process_excel(filepath, db_conn):
                 )
 
         db_conn.commit()
-        unmatched_emails = len(parsed_emails) - matched_email_count
-        email_note = (
-            f" and {matched_email_count} email mapping(s)"
-            + (f" ({unmatched_emails} unmatched email row(s) ignored)" if unmatched_emails > 0 else "")
-            if parsed_emails
+        unmatched_contacts = len(parsed_contacts) - matched_contact_count
+        contact_note = (
+            f" and {matched_contact_count} contact mapping(s)"
+            + (
+                f" ({unmatched_contacts} unmatched contact row(s) ignored)"
+                if unmatched_contacts > 0
+                else ""
+            )
+            if parsed_contacts
             else ""
         )
         return (
             True,
             f"Success: Imported {len(faculty_records)} faculty members, "
-            f"{len(timetable_records)} class periods{email_note} into Neon PostgreSQL.",
+            f"{len(timetable_records)} class periods{contact_note} into Neon PostgreSQL.",
         )
     except Exception as e:
         db_conn.rollback()

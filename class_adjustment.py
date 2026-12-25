@@ -330,7 +330,9 @@ def request_status(request_uuid: str):
             """
             SELECT r.*,
                    req_f.name AS requester_name,
-                   tgt_f.name AS target_name
+                   tgt_f.name AS target_name,
+                   tgt_f.email AS target_email,
+                   tgt_f.phone AS target_phone
             FROM class_adjustment_requests r
             JOIN faculty req_f ON req_f.id = r.requester_faculty_id
             JOIN faculty tgt_f ON tgt_f.id = r.target_faculty_id

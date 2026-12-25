@@ -39,6 +39,7 @@ def search_availability(day, period, db_conn, target_date=None, now=None):
                 f.id,
                 f.name,
                 f.email,
+                f.phone,
                 (
                     (
                         SELECT COUNT(*)
@@ -95,6 +96,7 @@ def search_availability(day, period, db_conn, target_date=None, now=None):
                 f.id,
                 f.name,
                 f.email,
+                f.phone,
                 (
                     (
                         SELECT COUNT(*)
@@ -175,6 +177,7 @@ def get_slot_adjustment_notices(day: str, period: int, db_conn, target_date=None
             f"""
             SELECT
                 a.faculty_id,
+                r.request_uuid,
                 sub_f.name AS substitute_name,
                 a.original_faculty_id,
                 orig_f.name AS original_name,
@@ -183,6 +186,7 @@ def get_slot_adjustment_notices(day: str, period: int, db_conn, target_date=None
                 a.period,
                 a.subject_details
             FROM timetable_adjustments a
+            JOIN class_adjustment_requests r ON r.id = a.request_id
             JOIN faculty sub_f ON sub_f.id = a.faculty_id
             JOIN faculty orig_f ON orig_f.id = a.original_faculty_id
             WHERE a.day_of_week = %s

@@ -102,6 +102,26 @@
           <td>{{ req.target_name }} ({{ req.target_faculty_id }})</td>
         </tr>
         <tr>
+          <th>Email</th>
+          <td>
+            {% if req.target_email %}
+            <a href="mailto:{{ req.target_email }}" class="text-decoration-none">{{ req.target_email }}</a>
+            {% else %}
+            <span class="text-muted">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        <tr>
+          <th>Phone Number</th>
+          <td>
+            {% if req.target_phone %}
+            <a href="tel:{{ req.target_phone }}" class="text-decoration-none">{{ req.target_phone }}</a>
+            {% else %}
+            <span class="text-muted">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        <tr>
           <th>Date & Day</th>
           <td>{{ req.adjustment_date }} ({{ req.day_of_week }})</td>
         </tr>
@@ -211,3 +231,4 @@
   })();
 </script>
 {% endblock %}
+```[cite: 6]

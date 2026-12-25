@@ -130,6 +130,8 @@
             <th>Name</th>
             <th class="text-nowrap">Status</th>
             <th>Class / Room Details</th>
+            <th class="text-nowrap">Email</th>
+            <th class="text-nowrap">Phone Number</th>
             <th class="text-center text-nowrap">View Timetable</th>
           </tr>
         </thead>
@@ -150,6 +152,20 @@
               {% endif %}
             </td>
             <td>{{ r.subject_details }}</td>
+            <td class="text-nowrap">
+              {% if r.email %}
+              <a href="mailto:{{ r.email }}" class="text-decoration-none">{{ r.email }}</a>
+              {% else %}
+              <span class="text-muted">—</span>
+              {% endif %}
+            </td>
+            <td class="text-nowrap">
+              {% if r.phone %}
+              <a href="tel:{{ r.phone }}" class="text-decoration-none">{{ r.phone }}</a>
+              {% else %}
+              <span class="text-muted">—</span>
+              {% endif %}
+            </td>
             <td class="text-center">
               <a
                 href="{{ url_for('view_timetable', faculty_id=r.id) }}"

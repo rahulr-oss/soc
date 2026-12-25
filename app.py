@@ -134,7 +134,8 @@ def init_db():
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
                 weekly_workload INTEGER DEFAULT 0,
-                email TEXT
+                email TEXT,
+                phone TEXT
             );
         """)
 
@@ -148,6 +149,18 @@ def init_db():
         if not cursor.fetchone():
             cursor.execute(
                 "ALTER TABLE faculty ADD COLUMN IF NOT EXISTS email TEXT;"
+            )
+
+        cursor.execute("""
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'faculty'
+              AND column_name = 'phone';
+        """)
+        if not cursor.fetchone():
+            cursor.execute(
+                "ALTER TABLE faculty ADD COLUMN IF NOT EXISTS phone TEXT;"
             )
 
         cursor.execute("""
@@ -501,6 +514,8 @@ def locator():
                 SELECT
                     f.id,
                     f.name,
+                    f.email,
+                    f.phone,
                     f.weekly_workload,
                     COALESCE(t.subject_details, 'Free')
                         AS subject_details,
