@@ -140,6 +140,11 @@
               href="{{ url_for('room_availability') }}"
               >Room Availability</a
             >
+            <a
+              class="nav-link {{ 'active' if request.path.startswith('/leave-adjustments') else '' }}"
+              href="{{ url_for('leave_adjustments.upload_leave_form') }}"
+              >Class Adjustments</a
+            >
             {% if show_import_module %}
             <a
               class="nav-link {{ 'active' if request.path == '/import' else '' }}"

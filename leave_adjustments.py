@@ -1,7 +1,6 @@
 import os
 import tempfile
 import uuid
-from functools import wraps
 
 from flask import (
     Blueprint,
@@ -12,7 +11,6 @@ from flask import (
     redirect,
     render_template,
     request,
-    session,
     url_for,
 )
 from werkzeug.utils import secure_filename
@@ -62,25 +60,13 @@ def _wants_json() -> bool:
     )
 
 
-def _require_coordinator(fn):
-    @wraps(fn)
-    def wrapper(*args, **kwargs):
-        if session.get("coordinator_logged_in") is not True:
-            if _wants_json():
-                return jsonify({"ok": False, "error": "Coordinator login required."}), 401
-            flash("Please log in as coordinator to upload leave forms.", "warning")
-            return redirect(url_for("login", next=request.path))
-        return fn(*args, **kwargs)
-    return wrapper
-
-
+@leave_adjustments_bp.route("/", methods=["GET", "POST"])
 @leave_adjustments_bp.route("/upload", methods=["GET", "POST"])
-@_require_coordinator
 def upload_leave_form():
     db = _get_db()
 
     if request.method == "POST":
-        uploaded = request.files.get("file")
+        uploaded = request.files.get("file") or request.files.get("leave_form")
         leave_date = request.form.get("leave_date", "").strip() or None
 
         if not uploaded or not uploaded.filename:

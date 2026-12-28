@@ -1,0 +1,85 @@
+{% extends 'base.html' %}
+{% block title %}Upload Leave Form – CSE Timetable{% endblock %}
+{% block content %}
+<div class="animate-fade-up">
+  <div class="mb-3">
+    <h2 class="fw-bold lumina-heading mb-1">Leave Form Class Adjustments</h2>
+    <p class="text-muted mb-0">
+      Upload a leave application form (.png, .jpg, .jpeg, or .pdf) to record temporary,
+      date-scoped class adjustments without modifying base timetables.
+    </p>
+  </div>
+
+  <div class="card p-3 p-md-4 mb-4">
+    <form method="POST" enctype="multipart/form-data" class="row g-3 align-items-end">
+      <div class="col-12 col-md-5">
+        <label class="form-label fw-semibold small text-muted mb-1">
+          Leave Form File (.png, .jpg, .jpeg, .pdf)
+        </label>
+        <input
+          type="file"
+          name="file"
+          class="form-control"
+          accept=".png,.jpg,.jpeg,.pdf"
+          required
+        />
+      </div>
+
+      <div class="col-12 col-md-4">
+        <label class="form-label fw-semibold small text-muted mb-1">
+          Leave Date (required if not on form)
+        </label>
+        <input
+          type="date"
+          name="leave_date"
+          class="form-control"
+          value="{{ filter_date }}"
+        />
+      </div>
+
+      <div class="col-12 col-md-3 d-grid">
+        <button type="submit" class="btn btn-primary">
+          <i class="fa-solid fa-file-arrow-up me-1"></i> Extract & Save
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card p-3 p-md-4">
+    <h4 class="h5 fw-bold lumina-heading mb-3">Temporary Leave Adjustments</h4>
+    {% if adjustments and adjustments|length > 0 %}
+    <div class="table-responsive">
+      <table class="table table-striped align-middle mb-0">
+        <thead>
+          <tr>
+            <th class="text-nowrap">Leave Date</th>
+            <th class="text-nowrap">Period</th>
+            <th>Applicant (On Leave)</th>
+            <th>Substitute Faculty</th>
+            <th>Source File</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in adjustments %}
+          <tr>
+            <td class="text-nowrap">{{ row.leave_date }}</td>
+            <td class="text-nowrap">
+              Period {{ row.period }}
+              {% if period_timings.get(row.period) %}
+              <span class="text-muted small">({{ period_timings.get(row.period) }})</span>
+              {% endif %}
+            </td>
+            <td>{{ row.applicant_name }} <span class="text-muted small">({{ row.applicant_faculty_id }})</span></td>
+            <td class="fw-semibold">{{ row.substitute_name }} <span class="text-muted small">({{ row.substitute_faculty_id }})</span></td>
+            <td class="small text-muted">{{ row.source_filename or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-muted small mb-0">No temporary leave adjustments recorded yet.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

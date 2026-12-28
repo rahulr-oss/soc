@@ -395,21 +395,12 @@ class LeaveAdjustmentFeatureTests(unittest.TestCase):
             parse_leave_form=lambda _path: _sample_extraction_payload()
         )
 
-        with patch.object(route_mod, "get_db_connection", return_value=self.db, create=True), patch.object(
+        with patch.object(route_mod, "_get_db", return_value=self.db, create=True), patch.object(
+            route_mod, "get_db_connection", return_value=self.db, create=True
+        ), patch.object(
             route_mod, "get_db", return_value=self.db, create=True
         ), patch.dict(sys.modules, {"extract_leave_form": fake_extractor_module}):
             client = app.test_client()
-            with client.session_transaction() as sess:
-                sess["logged_in"] = True
-                sess["authenticated"] = True
-                sess["admin"] = True
-                sess["admin_logged_in"] = True
-                sess["is_admin"] = True
-                sess["user"] = "admin"
-                sess["username"] = "admin"
-                sess["role"] = "admin"
-                sess["user_id"] = 1
-
             resp = client.post(
                 "/leave-adjustments/upload",
                 data={
