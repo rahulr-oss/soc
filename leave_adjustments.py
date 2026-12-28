@@ -11,6 +11,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    session,
     url_for,
 )
 from werkzeug.utils import secure_filename
@@ -35,6 +36,10 @@ leave_adjustments_bp = Blueprint(
     __name__,
     url_prefix="/leave-adjustments",
 )
+
+
+def _is_admin() -> bool:
+    return session.get("coordinator_logged_in") is True
 
 
 def _get_db():
@@ -77,6 +82,7 @@ def _render_adjustments_page(db, filter_date: str | None = None):
         leave_date=filter_date,
         include_expired=False,
         period_timings=period_timings,
+        is_admin=_is_admin(),
     )
     faculty_list = list_faculty_choices(db)
     return render_template(
@@ -240,9 +246,28 @@ def edit_adjustment_route(adjustment_id: int):
 
 @leave_adjustments_bp.route("/<int:adjustment_id>/delete", methods=["POST"])
 def delete_adjustment_route(adjustment_id: int):
+    if not _is_admin():
+        err = "Only admin can delete temporary class adjustments."
+        if _wants_json():
+            return jsonify({"ok": False, "errors": [err]}), 403
+        flash(err, "danger")
+        return redirect(url_for("leave_adjustments.upload_leave_form"))
+
     db = _get_db()
     ensure_leave_adjustments_schema(db)
-    delete_leave_adjustment(db, adjustment_id)
+    period_timings = current_app.config.get("PERIOD_TIMINGS") or DEFAULT_PERIOD_TIMINGS
+
+    try:
+        delete_leave_adjustment(db, adjustment_id, period_timings=period_timings)
+    except LeaveAdjustmentValidationError as exc:
+        if _wants_json():
+            return jsonify({"ok": False, "errors": exc.errors}), 403
+        flash(str(exc), "danger")
+        return redirect(url_for("leave_adjustments.upload_leave_form"))
+
+    if _wants_json():
+        return jsonify({"ok": True, "deleted_id": adjustment_id}), 200
+
     flash(f"Removed temporary adjustment #{adjustment_id}.", "info")
     return redirect(url_for("leave_adjustments.upload_leave_form"))
 

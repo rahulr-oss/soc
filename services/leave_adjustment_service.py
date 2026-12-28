@@ -24,6 +24,17 @@ DEFAULT_PERIOD_TIMINGS: dict[int, str] = {
     8: "03:50 - 04:40",
 }
 
+DEFAULT_PERIOD_START_TIMES: dict[int, time] = {
+    1: time(9, 30),
+    2: time(10, 20),
+    3: time(11, 20),
+    4: time(12, 10),
+    5: time(13, 10),
+    6: time(14, 0),
+    7: time(15, 0),
+    8: time(15, 50),
+}
+
 DEFAULT_PERIOD_END_TIMES: dict[int, time] = {
     1: time(10, 20),
     2: time(11, 10),
@@ -43,6 +54,7 @@ _UNCERTAIN_PATTERNS = (
 
 _EMP_ID_RE = re.compile(r"^[A-Za-z0-9]+$")
 _STAFF_MEMBER_RE = re.compile(r"^\s*([A-Za-z0-9]+)\s*[-\u2013\u2014]\s*(.+?)\s*$")
+_TIME_RANGE_START_RE = re.compile(r"^\s*(\d{1,2}):(\d{2})\s*-")
 _TIME_RANGE_END_RE = re.compile(r"-\s*(\d{1,2}):(\d{2})")
 
 
@@ -57,6 +69,26 @@ class LeaveAdjustmentValidationError(ValueError):
 def now_ist() -> datetime:
     """Return the current timezone-aware datetime in Asia/Kolkata (IST)."""
     return datetime.now(IST)
+
+
+def get_period_start_time(
+    period: int,
+    period_timings: Optional[dict[int, str]] = None,
+) -> time:
+    """
+    Resolve the 24-hour start time for a period (1..8).
+    Parses strings like '02:00 - 02:50' (converting afternoon 1..7 PM hours to 13..19)
+    with fallback to DEFAULT_PERIOD_START_TIMES.
+    """
+    if period_timings and period in period_timings:
+        match = _TIME_RANGE_START_RE.search(str(period_timings[period]))
+        if match:
+            hour = int(match.group(1))
+            minute = int(match.group(2))
+            if 1 <= hour <= 7:
+                hour += 12
+            return time(hour, minute)
+    return DEFAULT_PERIOD_START_TIMES.get(int(period), time(9, 30))
 
 
 def get_period_end_time(
@@ -77,6 +109,55 @@ def get_period_end_time(
                 hour += 12
             return time(hour, minute)
     return DEFAULT_PERIOD_END_TIMES.get(int(period), time(17, 0))
+
+
+def is_before_period_start(
+    leave_dt: date,
+    period: int,
+    reference_dt: Optional[datetime] = None,
+    period_timings: Optional[dict[int, str]] = None,
+) -> bool:
+    """
+    Return True strictly before the scheduled period begins in IST:
+    - Future date (leave_dt > today): True
+    - Past date (leave_dt < today): False
+    - Today (leave_dt == today): True only while current IST time < period start time.
+    """
+    current = reference_dt or now_ist()
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=IST)
+    else:
+        current = current.astimezone(IST)
+
+    if isinstance(leave_dt, datetime):
+        leave_dt = leave_dt.date()
+
+    today = current.date()
+    if leave_dt > today:
+        return True
+    if leave_dt < today:
+        return False
+
+    start_t = get_period_start_time(int(period), period_timings=period_timings)
+    return current.time() < start_t
+
+
+def can_delete_adjustment(
+    leave_dt: date,
+    period: int,
+    is_admin: bool,
+    reference_dt: Optional[datetime] = None,
+    period_timings: Optional[dict[int, str]] = None,
+) -> bool:
+    """Return True only when user is admin AND the class period has not started yet."""
+    if not is_admin:
+        return False
+    return is_before_period_start(
+        leave_dt,
+        period,
+        reference_dt=reference_dt,
+        period_timings=period_timings,
+    )
 
 
 def is_adjustment_active(
@@ -809,10 +890,43 @@ def update_leave_adjustment(
         raise
 
 
-def delete_leave_adjustment(db_conn, adjustment_id: int) -> None:
-    """Delete an incorrect leave_class_adjustments record by primary key ID."""
+def delete_leave_adjustment(
+    db_conn,
+    adjustment_id: int,
+    reference_dt: Optional[datetime] = None,
+    period_timings: Optional[dict[int, str]] = None,
+) -> None:
+    """
+    Delete a leave_class_adjustments record by primary key ID only if its
+    scheduled period has not started yet in IST.
+    """
     try:
         with db_conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, leave_date, period
+                FROM leave_class_adjustments
+                WHERE id = %s;
+                """,
+                (adjustment_id,),
+            )
+            row = cursor.fetchone()
+            if not row:
+                raise LeaveAdjustmentValidationError(
+                    f"Adjustment #{adjustment_id} was not found."
+                )
+
+            if not is_before_period_start(
+                row["leave_date"],
+                row["period"],
+                reference_dt=reference_dt,
+                period_timings=period_timings,
+            ):
+                raise LeaveAdjustmentValidationError(
+                    f"Adjustment #{adjustment_id} cannot be deleted once the class period has started. "
+                    "It will automatically clear after the class ends."
+                )
+
             cursor.execute(
                 "DELETE FROM leave_class_adjustments WHERE id = %s;",
                 (adjustment_id,),
@@ -857,6 +971,7 @@ def list_leave_adjustments(
     include_expired: bool = False,
     reference_dt: Optional[datetime] = None,
     period_timings: Optional[dict[int, str]] = None,
+    is_admin: bool = False,
 ) -> list[dict]:
     """
     List recorded leave adjustments. By default, filters out expired adjustments
@@ -911,7 +1026,15 @@ def list_leave_adjustments(
             reference_dt=reference_dt,
             period_timings=timings_map,
         )
+        before_start = is_before_period_start(
+            row["leave_date"],
+            row["period"],
+            reference_dt=reference_dt,
+            period_timings=timings_map,
+        )
         row["is_active"] = active
+        row["before_period_start"] = before_start
+        row["can_delete"] = bool(is_admin and before_start)
         row["period_timing"] = timings_map.get(int(row["period"]), "")
         if include_expired or active:
             enriched.append(row)
