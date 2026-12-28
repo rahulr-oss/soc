@@ -82,7 +82,6 @@ def _render_adjustments_page(db, filter_date: str | None = None):
         leave_date=filter_date,
         include_expired=False,
         period_timings=period_timings,
-        is_admin=_is_admin(),
     )
     faculty_list = list_faculty_choices(db)
     return render_template(
@@ -91,6 +90,7 @@ def _render_adjustments_page(db, filter_date: str | None = None):
         faculty_list=faculty_list,
         period_timings=period_timings,
         filter_date=filter_date or "",
+        is_admin=_is_admin(),
     )
 
 
@@ -222,6 +222,7 @@ def edit_adjustment_route(adjustment_id: int):
     period = request.form.get("period", "").strip()
     applicant_id = request.form.get("applicant_faculty_id", "").strip()
     substitute_id = request.form.get("substitute_faculty_id", "").strip()
+    period_timings = current_app.config.get("PERIOD_TIMINGS") or DEFAULT_PERIOD_TIMINGS
 
     try:
         updated = update_leave_adjustment(
@@ -231,6 +232,7 @@ def edit_adjustment_route(adjustment_id: int):
             period=period,
             applicant_faculty_id=applicant_id,
             substitute_faculty_id=substitute_id,
+            period_timings=period_timings,
         )
     except LeaveAdjustmentValidationError as exc:
         flash(str(exc), "danger")
@@ -247,10 +249,10 @@ def edit_adjustment_route(adjustment_id: int):
 @leave_adjustments_bp.route("/<int:adjustment_id>/delete", methods=["POST"])
 def delete_adjustment_route(adjustment_id: int):
     if not _is_admin():
-        err = "Only admin can delete temporary class adjustments."
+        msg = "Only administrators are allowed to delete class adjustments."
         if _wants_json():
-            return jsonify({"ok": False, "errors": [err]}), 403
-        flash(err, "danger")
+            return jsonify({"ok": False, "errors": [msg]}), 403
+        flash(msg, "danger")
         return redirect(url_for("leave_adjustments.upload_leave_form"))
 
     db = _get_db()
@@ -258,7 +260,12 @@ def delete_adjustment_route(adjustment_id: int):
     period_timings = current_app.config.get("PERIOD_TIMINGS") or DEFAULT_PERIOD_TIMINGS
 
     try:
-        delete_leave_adjustment(db, adjustment_id, period_timings=period_timings)
+        delete_leave_adjustment(
+            db,
+            adjustment_id,
+            is_admin=True,
+            period_timings=period_timings,
+        )
     except LeaveAdjustmentValidationError as exc:
         if _wants_json():
             return jsonify({"ok": False, "errors": exc.errors}), 403
@@ -267,7 +274,6 @@ def delete_adjustment_route(adjustment_id: int):
 
     if _wants_json():
         return jsonify({"ok": True, "deleted_id": adjustment_id}), 200
-
     flash(f"Removed temporary adjustment #{adjustment_id}.", "info")
     return redirect(url_for("leave_adjustments.upload_leave_form"))
 

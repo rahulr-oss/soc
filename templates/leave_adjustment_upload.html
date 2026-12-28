@@ -6,7 +6,7 @@
     <h2 class="fw-bold lumina-heading mb-1">Leave Form Class Adjustments</h2>
     <p class="text-muted mb-0">
       Upload a leave form or manually add/edit date-scoped class adjustments.
-      Adjustments automatically expire right after each period's end time so substitute faculty revert to free in Availability Search.
+      Adjustments lock once a class starts and automatically expire after each period's end time so substitute faculty revert to free in Availability Search.
     </p>
   </div>
 
@@ -96,7 +96,7 @@
     </form>
   </div>
 
-  <!-- 3. Active Temporary Leave Adjustments Table with Inline Edit & Delete -->
+  <!-- 3. Active Temporary Leave Adjustments Table with Inline Edit & Admin-Only Delete -->
   <div class="card p-3 p-md-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
       <h4 class="h5 fw-bold lumina-heading mb-0">Active Temporary Leave Adjustments</h4>
@@ -132,27 +132,43 @@
             <td class="fw-semibold">{{ row.substitute_name }} <span class="text-muted small">({{ row.substitute_faculty_id }})</span></td>
             <td class="small text-muted">{{ row.source_filename or '—' }}</td>
             <td class="text-end text-nowrap">
+              {% if row.can_edit %}
               <button
                 type="button"
-                class="btn btn-sm btn-outline-primary me-1"
+                class="btn btn-sm btn-outline-primary{% if is_admin and row.can_delete_by_admin %} me-1{% endif %}"
                 onclick="toggleEditRow({{ row.id }}, true)"
               >
                 <i class="fa-solid fa-pen-to-square me-1"></i>Edit
               </button>
+              {% endif %}
+
+              {% if is_admin and row.can_delete_by_admin %}
               <form
                 action="{{ url_for('leave_adjustments.delete_adjustment_route', adjustment_id=row.id) }}"
                 method="POST"
                 class="d-inline"
                 onsubmit="return confirm('Remove this temporary adjustment?');"
               >
-                <button type="submit" class="btn btn-sm btn-outline-danger">
+                <button
+                  type="submit"
+                  class="btn btn-sm btn-outline-danger"
+                  title="Delete adjustment (Admin only before class starts)"
+                >
                   <i class="fa-solid fa-trash"></i>
                 </button>
               </form>
+              {% endif %}
+
+              {% if not row.can_edit and not (is_admin and row.can_delete_by_admin) %}
+              <span class="badge bg-secondary-subtle text-secondary-emphasis">
+                <i class="fa-solid fa-lock me-1"></i>Class Started
+              </span>
+              {% endif %}
             </td>
           </tr>
 
-          <!-- Inline Edit Row -->
+          <!-- Inline Edit Row (available only before class starts) -->
+          {% if row.can_edit %}
           <tr id="adj-edit-{{ row.id }}" class="d-none table-active">
             <td colspan="6">
               <form
@@ -213,6 +229,7 @@
               </form>
             </td>
           </tr>
+          {% endif %}
           {% endfor %}
         </tbody>
       </table>

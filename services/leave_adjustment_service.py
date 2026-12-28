@@ -54,7 +54,7 @@ _UNCERTAIN_PATTERNS = (
 
 _EMP_ID_RE = re.compile(r"^[A-Za-z0-9]+$")
 _STAFF_MEMBER_RE = re.compile(r"^\s*([A-Za-z0-9]+)\s*[-\u2013\u2014]\s*(.+?)\s*$")
-_TIME_RANGE_START_RE = re.compile(r"^\s*(\d{1,2}):(\d{2})\s*-")
+_TIME_RANGE_START_RE = re.compile(r"^\s*(\d{1,2}):(\d{2})")
 _TIME_RANGE_END_RE = re.compile(r"-\s*(\d{1,2}):(\d{2})")
 
 
@@ -118,7 +118,7 @@ def is_before_period_start(
     period_timings: Optional[dict[int, str]] = None,
 ) -> bool:
     """
-    Return True strictly before the scheduled period begins in IST:
+    Return True strictly before the scheduled class period starts in IST:
     - Future date (leave_dt > today): True
     - Past date (leave_dt < today): False
     - Today (leave_dt == today): True only while current IST time < period start time.
@@ -140,24 +140,6 @@ def is_before_period_start(
 
     start_t = get_period_start_time(int(period), period_timings=period_timings)
     return current.time() < start_t
-
-
-def can_delete_adjustment(
-    leave_dt: date,
-    period: int,
-    is_admin: bool,
-    reference_dt: Optional[datetime] = None,
-    period_timings: Optional[dict[int, str]] = None,
-) -> bool:
-    """Return True only when user is admin AND the class period has not started yet."""
-    if not is_admin:
-        return False
-    return is_before_period_start(
-        leave_dt,
-        period,
-        reference_dt=reference_dt,
-        period_timings=period_timings,
-    )
 
 
 def is_adjustment_active(
@@ -289,6 +271,30 @@ def list_faculty_choices(db_conn) -> list[dict]:
             {"id": str(row["id"]).strip(), "name": str(row["name"]).strip()}
             for row in cursor.fetchall()
         ]
+
+
+def get_leave_adjustment_by_id(db_conn, adjustment_id: int) -> Optional[dict]:
+    """Fetch a single leave_class_adjustments record by primary key ID."""
+    with db_conn.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT
+                id,
+                applicant_faculty_id,
+                applicant_name,
+                leave_date,
+                period,
+                substitute_faculty_id,
+                substitute_name,
+                source_filename
+            FROM leave_class_adjustments
+            WHERE id = %s
+            LIMIT 1;
+            """,
+            (adjustment_id,),
+        )
+        row = cursor.fetchone()
+    return dict(row) if row else None
 
 
 def _resolve_faculty_name(db_conn, faculty_id: str) -> str:
@@ -811,8 +817,25 @@ def update_leave_adjustment(
     period: Any,
     applicant_faculty_id: str,
     substitute_faculty_id: str,
+    period_timings: Optional[dict[int, str]] = None,
 ) -> dict:
-    """Update an existing leave_class_adjustments row by primary key ID."""
+    """
+    Update an existing leave_class_adjustments row by primary key ID.
+    Allowed only before the scheduled class period starts in IST.
+    """
+    existing = get_leave_adjustment_by_id(db_conn, adjustment_id)
+    if not existing:
+        raise LeaveAdjustmentValidationError(f"Adjustment #{adjustment_id} not found.")
+
+    if not is_before_period_start(
+        existing["leave_date"],
+        existing["period"],
+        period_timings=period_timings,
+    ):
+        raise LeaveAdjustmentValidationError(
+            "Editing is locked because the scheduled class period has already started."
+        )
+
     eff_date = parse_leave_date(leave_date)
     try:
         period_num = int(period)
@@ -820,6 +843,15 @@ def update_leave_adjustment(
         raise LeaveAdjustmentValidationError(f"Invalid period '{period}'.")
     if period_num not in VALID_PERIODS:
         raise LeaveAdjustmentValidationError(f"Period '{period_num}' must be between 1 and 8.")
+
+    if not is_before_period_start(
+        eff_date,
+        period_num,
+        period_timings=period_timings,
+    ):
+        raise LeaveAdjustmentValidationError(
+            "Cannot move an adjustment to a period that has already started."
+        )
 
     app_id = parse_employee_id(applicant_faculty_id, field_label="Applicant Faculty")
     sub_id = parse_employee_id(substitute_faculty_id, field_label="Substitute Faculty")
@@ -893,40 +925,33 @@ def update_leave_adjustment(
 def delete_leave_adjustment(
     db_conn,
     adjustment_id: int,
-    reference_dt: Optional[datetime] = None,
+    is_admin: bool = False,
     period_timings: Optional[dict[int, str]] = None,
 ) -> None:
     """
-    Delete a leave_class_adjustments record by primary key ID only if its
-    scheduled period has not started yet in IST.
+    Delete a leave_class_adjustments record by primary key ID.
+    Allowed ONLY for administrators and ONLY before the scheduled class period starts.
     """
+    if not is_admin:
+        raise LeaveAdjustmentValidationError(
+            "Only administrators are allowed to delete class adjustments."
+        )
+
+    existing = get_leave_adjustment_by_id(db_conn, adjustment_id)
+    if not existing:
+        raise LeaveAdjustmentValidationError(f"Adjustment #{adjustment_id} not found.")
+
+    if not is_before_period_start(
+        existing["leave_date"],
+        existing["period"],
+        period_timings=period_timings,
+    ):
+        raise LeaveAdjustmentValidationError(
+            "Cannot delete this adjustment because the scheduled class period has already started."
+        )
+
     try:
         with db_conn.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT id, leave_date, period
-                FROM leave_class_adjustments
-                WHERE id = %s;
-                """,
-                (adjustment_id,),
-            )
-            row = cursor.fetchone()
-            if not row:
-                raise LeaveAdjustmentValidationError(
-                    f"Adjustment #{adjustment_id} was not found."
-                )
-
-            if not is_before_period_start(
-                row["leave_date"],
-                row["period"],
-                reference_dt=reference_dt,
-                period_timings=period_timings,
-            ):
-                raise LeaveAdjustmentValidationError(
-                    f"Adjustment #{adjustment_id} cannot be deleted once the class period has started. "
-                    "It will automatically clear after the class ends."
-                )
-
             cursor.execute(
                 "DELETE FROM leave_class_adjustments WHERE id = %s;",
                 (adjustment_id,),
@@ -971,12 +996,11 @@ def list_leave_adjustments(
     include_expired: bool = False,
     reference_dt: Optional[datetime] = None,
     period_timings: Optional[dict[int, str]] = None,
-    is_admin: bool = False,
 ) -> list[dict]:
     """
-    List recorded leave adjustments. By default, filters out expired adjustments
-    whose class period end time has already passed in IST so completed slots
-    automatically disappear and revert to the actual timetable.
+    List recorded leave adjustments. Filters out expired adjustments whose class period
+    end time has passed in IST, and marks each active row with can_edit / can_delete_by_admin
+    (True only strictly before the period start time).
     """
     with db_conn.cursor() as cursor:
         if leave_date is not None and str(leave_date).strip():
@@ -1033,8 +1057,8 @@ def list_leave_adjustments(
             period_timings=timings_map,
         )
         row["is_active"] = active
-        row["before_period_start"] = before_start
-        row["can_delete"] = bool(is_admin and before_start)
+        row["can_edit"] = before_start
+        row["can_delete_by_admin"] = before_start
         row["period_timing"] = timings_map.get(int(row["period"]), "")
         if include_expired or active:
             enriched.append(row)
