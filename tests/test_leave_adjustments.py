@@ -1,582 +1,440 @@
-from collections import Counter
-from datetime import date, datetime
-import logging
+from datetime import date
+import io
+import os
 from pathlib import Path
-import re
-from typing import Any, Callable, Optional
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
 
-logger = logging.getLogger(__name__)
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
-ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".pdf"}
-VALID_PERIODS = set(range(1, 9))
+try:
+    from flask import Flask
+except ImportError:  # pragma: no cover
+    Flask = None
 
-# Patterns suggesting low-confidence / unreadable OCR output
-_UNCERTAIN_PATTERNS = (
-    re.compile(r"\?"),
-    re.compile(r"\b(unclear|illegible|unreadable|unknown|n/?a|unsure|blurry)\b", re.IGNORECASE),
-    re.compile(r"\[.*?(unclear|illegible|unknown|missing).*?\]", re.IGNORECASE),
+from services.leave_adjustment_service import (
+    LeaveAdjustmentValidationError,
+    ensure_leave_adjustments_schema,
+    list_leave_adjustments,
+    parse_period_expression,
+    parse_staff_member,
+    process_leave_form_upload,
+    save_leave_adjustments,
+    validate_and_normalize_extraction,
 )
 
-_EMP_ID_RE = re.compile(r"^[A-Za-z0-9]+$")
-_STAFF_MEMBER_RE = re.compile(r"^\s*([A-Za-z0-9]+)\s*[-\u2013\u2014]\s*(.+?)\s*$")
 
+class FakeCursor:
+    """In-memory SQL cursor emulating leave_class_adjustments queries for unit tests."""
 
-class LeaveAdjustmentValidationError(ValueError):
-    """Raised when leave form upload or extracted data fails validation."""
+    def __init__(self, conn: "FakeDBConnection"):
+        self.conn = conn
+        self._results: list[dict] = []
 
-    def __init__(self, message: str, errors: Optional[list[str]] = None):
-        super().__init__(message)
-        self.errors = errors if errors is not None else [message]
+    def __enter__(self):
+        return self
 
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        return False
 
-def ensure_leave_adjustments_schema(db_conn) -> None:
-    """Create the temporary leave_class_adjustments table and indexes if absent."""
-    with db_conn.cursor() as cursor:
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS leave_class_adjustments (
-                id SERIAL PRIMARY KEY,
-                applicant_faculty_id TEXT NOT NULL,
-                applicant_name TEXT NOT NULL,
-                leave_date DATE NOT NULL,
-                period INTEGER NOT NULL CHECK (period BETWEEN 1 AND 8),
-                substitute_faculty_id TEXT NOT NULL,
-                substitute_name TEXT NOT NULL,
-                source_filename TEXT DEFAULT '',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                CONSTRAINT uq_leave_adj_applicant_date_period_sub
-                    UNIQUE (applicant_faculty_id, leave_date, period, substitute_faculty_id)
-            );
-            """
-        )
-        cursor.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_leave_adj_date_period_sub
-                ON leave_class_adjustments (leave_date, period, substitute_faculty_id);
-            """
-        )
-        cursor.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_leave_adj_date_period_app
-                ON leave_class_adjustments (leave_date, period, applicant_faculty_id);
-            """
-        )
-    db_conn.commit()
+    def execute(self, sql: str, params=None):
+        normalized_sql = " ".join(sql.strip().split())
+        params = tuple(params) if params is not None else ()
 
+        if normalized_sql.startswith(("CREATE TABLE", "CREATE INDEX", "SET ", "BEGIN")):
+            if normalized_sql.startswith("CREATE TABLE"):
+                self.conn.schema_initialized = True
+            self._results = []
+            return
 
-def validate_upload_filename(filename: str) -> str:
-    """Validate that an uploaded leave form has an allowed extension."""
-    if not filename or not str(filename).strip():
-        raise LeaveAdjustmentValidationError("No leave form file was provided.")
-    ext = Path(filename).suffix.lower()
-    if ext not in ALLOWED_EXTENSIONS:
-        allowed = ", ".join(sorted(ALLOWED_EXTENSIONS))
-        raise LeaveAdjustmentValidationError(
-            f"Unsupported file format '{ext or 'none'}'. Allowed formats: {allowed}."
-        )
-    return ext
-
-
-def _has_uncertainty_marker(value: str) -> bool:
-    text = str(value or "").strip()
-    return any(pattern.search(text) for pattern in _UNCERTAIN_PATTERNS)
-
-
-def parse_period_expression(raw_period: str) -> list[int]:
-    """Expand a raw period expression like '1, 2', '6,7', or '1-3' into unique integer periods."""
-    if raw_period is None or not str(raw_period).strip():
-        return []
-    text = str(raw_period).strip()
-    if _has_uncertainty_marker(text):
-        raise LeaveAdjustmentValidationError(
-            f"Uncertain OCR text in raw_period: '{text}'."
-        )
-
-    expanded: list[int] = []
-    tokens = re.split(r"[,&/\s]+", text)
-    for token in tokens:
-        if not token:
-            continue
-        if "-" in token:
-            parts = token.split("-")
-            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
-                start, end = int(parts[0]), int(parts[1])
-                if start > end:
-                    raise LeaveAdjustmentValidationError(
-                        f"Invalid period range '{token}' in raw_period '{text}'."
-                    )
-                expanded.extend(range(start, end + 1))
-            else:
-                raise LeaveAdjustmentValidationError(
-                    f"Unparseable period token '{token}' in raw_period '{text}'."
+        if normalized_sql.startswith("DELETE FROM leave_class_adjustments"):
+            applicant_id = params[0]
+            leave_dt = params[1]
+            periods = set(params[2:])
+            self.conn.rows = [
+                row
+                for row in self.conn.rows
+                if not (
+                    row["applicant_faculty_id"] == applicant_id
+                    and row["leave_date"] == leave_dt
+                    and row["period"] in periods
                 )
-        elif token.isdigit():
-            expanded.append(int(token))
-        else:
-            raise LeaveAdjustmentValidationError(
-                f"Unparseable period token '{token}' in raw_period '{text}'."
-            )
+            ]
+            self._results = []
+            return
 
-    return list(dict.fromkeys(expanded))
+        if normalized_sql.startswith("INSERT INTO leave_class_adjustments"):
+            (
+                applicant_id,
+                applicant_name,
+                leave_dt,
+                period,
+                sub_id,
+                sub_name,
+                source_filename,
+            ) = params
 
+            for existing in self.conn.rows:
+                if (
+                    existing["applicant_faculty_id"] == applicant_id
+                    and existing["leave_date"] == leave_dt
+                    and existing["period"] == period
+                    and existing["substitute_faculty_id"] == sub_id
+                ):
+                    existing["applicant_name"] = applicant_name
+                    existing["substitute_name"] = sub_name
+                    existing["source_filename"] = source_filename
+                    self._results = []
+                    return
 
-def parse_employee_id(raw_id: Any, field_label: str = "Employee ID") -> str:
-    """Validate and normalize an employee ID."""
-    if raw_id is None:
-        raise LeaveAdjustmentValidationError(f"Missing {field_label}.")
-    text = str(raw_id).strip()
-    if not text:
-        raise LeaveAdjustmentValidationError(f"Missing {field_label}.")
-    if _has_uncertainty_marker(text):
-        raise LeaveAdjustmentValidationError(
-            f"Low-confidence/uncertain {field_label}: '{text}'."
-        )
-    if not _EMP_ID_RE.match(text):
-        raise LeaveAdjustmentValidationError(
-            f"Unparseable {field_label}: '{text}'. Expected an alphanumeric ID."
-        )
-    return text
-
-
-def parse_staff_member(raw_staff: Any) -> tuple[str, str]:
-    """
-    Parse '<Employee ID> - <Name>' (e.g. '361 - RVS Lalitha') into
-    (employee_id, display_name). Raises LeaveAdjustmentValidationError if unparseable.
-    """
-    if raw_staff is None or not str(raw_staff).strip():
-        raise LeaveAdjustmentValidationError("Missing substitute staff member value.")
-    text = str(raw_staff).strip()
-    if _has_uncertainty_marker(text):
-        raise LeaveAdjustmentValidationError(
-            f"Low-confidence/uncertain substitute staff member: '{text}'."
-        )
-
-    match = _STAFF_MEMBER_RE.match(text)
-    if not match:
-        raise LeaveAdjustmentValidationError(
-            f"Unparseable substitute staff member '{text}'. "
-            "Expected format '<Employee ID> - <Name>' (e.g. '361 - RVS Lalitha')."
-        )
-
-    emp_id = parse_employee_id(match.group(1), field_label="substitute Employee ID")
-    display_name = " ".join(match.group(2).split())
-    if not display_name or _has_uncertainty_marker(display_name):
-        raise LeaveAdjustmentValidationError(
-            f"Missing or uncertain substitute display name in '{text}'."
-        )
-    return emp_id, display_name
-
-
-def parse_leave_date(raw_date: Any) -> date:
-    """Parse a date object or common date string (YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY)."""
-    if isinstance(raw_date, datetime):
-        return raw_date.date()
-    if isinstance(raw_date, date):
-        return raw_date
-    if raw_date is None or not str(raw_date).strip():
-        raise LeaveAdjustmentValidationError(
-            "Leave date is missing. Extract a valid date from the form or pass leave_date explicitly."
-        )
-
-    text = str(raw_date).strip()
-    if _has_uncertainty_marker(text):
-        raise LeaveAdjustmentValidationError(
-            f"Low-confidence/uncertain leave date: '{text}'."
-        )
-
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%Y/%m/%d"):
-        try:
-            return datetime.strptime(text, fmt).date()
-        except ValueError:
-            continue
-
-    raise LeaveAdjustmentValidationError(
-        f"Invalid leave date '{text}'. Expected YYYY-MM-DD (or DD/MM/YYYY)."
-    )
-
-
-def _extract_date_from_payload(extraction_result: dict) -> Optional[str]:
-    for key in ("Leave Date", "leave_date", "Date", "date"):
-        val = extraction_result.get(key)
-        if val is not None and str(val).strip():
-            return str(val).strip()
-
-    applicant = extraction_result.get("Faculty 1 (Applicant)") or {}
-    if isinstance(applicant, dict):
-        for key in ("Leave Date", "leave_date", "Date", "date"):
-            val = applicant.get(key)
-            if val is not None and str(val).strip():
-                return str(val).strip()
-    return None
-
-
-def _normalize_staff_key(raw_text: str) -> str:
-    return " ".join(str(raw_text or "").strip().split())
-
-
-def validate_and_normalize_extraction(
-    extraction_result: dict,
-    leave_date: Any = None,
-) -> dict:
-    """
-    Validate extractor output and produce clean persistence-ready records.
-
-    - Uses 'Expanded Period Adjustments' as the source of truth for persistence.
-    - Uses 'Table Grid Rows' strictly as a validation reference; any mismatch
-      between grid rows and expanded adjustments is logged and surfaced as an error.
-    - Preserves multiple distinct substitutes for the same period (e.g., Period 7).
-    - Rejects low-confidence OCR flags, missing leave date, or unparseable employee IDs.
-    """
-    if not isinstance(extraction_result, dict):
-        raise LeaveAdjustmentValidationError("Extraction output must be a JSON object.")
-
-    errors: list[str] = []
-
-    # 1. Explicit OCR confidence / uncertainty flags from extractor
-    confidence = str(extraction_result.get("confidence", "") or "").strip().lower()
-    uncertain_fields = extraction_result.get("uncertain_fields") or []
-    if confidence == "low":
-        errors.append("OCR extraction flagged as low confidence; manual review required.")
-    if isinstance(uncertain_fields, list) and uncertain_fields:
-        errors.append(
-            "OCR extraction reported uncertain fields: "
-            + ", ".join(str(f) for f in uncertain_fields)
-            + "."
-        )
-
-    # 2. Applicant details
-    applicant = extraction_result.get("Faculty 1 (Applicant)")
-    applicant_id = ""
-    applicant_name = ""
-    if not isinstance(applicant, dict):
-        errors.append("Missing 'Faculty 1 (Applicant)' section in extraction output.")
-    else:
-        try:
-            applicant_id = parse_employee_id(
-                applicant.get("Employee ID"), field_label="applicant Employee ID"
-            )
-        except LeaveAdjustmentValidationError as exc:
-            errors.append(str(exc))
-
-        raw_app_name = str(applicant.get("Name of the Staff Member") or "").strip()
-        if not raw_app_name:
-            errors.append("Missing applicant 'Name of the Staff Member'.")
-        elif _has_uncertainty_marker(raw_app_name):
-            errors.append(f"Low-confidence/uncertain applicant name: '{raw_app_name}'.")
-        else:
-            applicant_name = " ".join(raw_app_name.split())
-
-    # 3. Leave date (form value takes precedence if present; otherwise parameter is required)
-    extracted_date = _extract_date_from_payload(extraction_result)
-    resolved_date: Optional[date] = None
-    try:
-        resolved_date = parse_leave_date(extracted_date if extracted_date is not None else leave_date)
-    except LeaveAdjustmentValidationError as exc:
-        errors.append(str(exc))
-
-    # 4. Validate Expanded Period Adjustments (source of truth)
-    expanded_raw = extraction_result.get("Expanded Period Adjustments")
-    grid_rows_raw = extraction_result.get("Table Grid Rows")
-
-    if not isinstance(expanded_raw, list) or len(expanded_raw) == 0:
-        errors.append("No records found in 'Expanded Period Adjustments'.")
-        expanded_raw = []
-
-    if not isinstance(grid_rows_raw, list):
-        errors.append("Missing 'Table Grid Rows' reference data for validation.")
-        grid_rows_raw = []
-
-    normalized_adjustments: list[dict] = []
-    expanded_counter: Counter = Counter()
-
-    for idx, entry in enumerate(expanded_raw, start=1):
-        if not isinstance(entry, dict):
-            errors.append(f"Expanded adjustment #{idx} is not a valid object.")
-            continue
-
-        raw_p = entry.get("Period")
-        period_num: Optional[int] = None
-        try:
-            if isinstance(raw_p, bool) or raw_p is None:
-                raise ValueError("not an int")
-            period_num = int(raw_p)
-            if period_num not in VALID_PERIODS:
-                errors.append(
-                    f"Expanded adjustment #{idx} has out-of-range period '{raw_p}' (expected 1-8)."
-                )
-                period_num = None
-        except (TypeError, ValueError):
-            errors.append(f"Expanded adjustment #{idx} has invalid period '{raw_p}'.")
-
-        raw_staff = entry.get("Name of the Staff Member")
-        sub_id = ""
-        sub_name = ""
-        try:
-            sub_id, sub_name = parse_staff_member(raw_staff)
-        except LeaveAdjustmentValidationError as exc:
-            errors.append(f"Expanded adjustment #{idx}: {exc}")
-
-        if period_num is not None and raw_staff is not None:
-            expanded_counter[(period_num, _normalize_staff_key(str(raw_staff)))] += 1
-
-        if period_num is not None and sub_id and sub_name:
-            normalized_adjustments.append(
+            self.conn.next_id += 1
+            self.conn.rows.append(
                 {
-                    "period": period_num,
+                    "id": self.conn.next_id,
+                    "applicant_faculty_id": applicant_id,
+                    "applicant_name": applicant_name,
+                    "leave_date": leave_dt,
+                    "period": period,
                     "substitute_faculty_id": sub_id,
                     "substitute_name": sub_name,
-                    "raw_staff_member": _normalize_staff_key(str(raw_staff)),
+                    "source_filename": source_filename,
                 }
             )
+            self._results = []
+            return
 
-    # 5. Cross-validate Expanded Period Adjustments against Table Grid Rows
-    derived_counter: Counter = Counter()
-    grid_parse_ok = True
-
-    for row_idx, row in enumerate(grid_rows_raw, start=1):
-        if not isinstance(row, dict):
-            msg = f"Table Grid Row #{row_idx} is not a valid object."
-            logger.warning("Leave form grid validation mismatch: %s", msg)
-            errors.append(msg)
-            grid_parse_ok = False
-            continue
-
-        raw_period_str = row.get("raw_period")
-        row_periods_field = row.get("periods")
-        row_staff = _normalize_staff_key(str(row.get("Name of the Staff Member") or ""))
-
-        try:
-            derived_periods = parse_period_expression(raw_period_str)
-        except LeaveAdjustmentValidationError as exc:
-            logger.warning("Leave form grid row #%d parse error: %s", row_idx, exc)
-            errors.append(f"Table Grid Row #{row_idx}: {exc}")
-            grid_parse_ok = False
-            continue
-
-        if row_periods_field is not None:
-            try:
-                listed_periods = [int(p) for p in row_periods_field]
-            except (TypeError, ValueError):
-                listed_periods = []
-            if derived_periods and listed_periods != derived_periods:
-                msg = (
-                    f"Table Grid Row #{row_idx} mismatch: raw_period '{raw_period_str}' "
-                    f"expands to {derived_periods}, but 'periods' contains {listed_periods}."
+        if normalized_sql.startswith("SELECT") and "FROM leave_class_adjustments" in normalized_sql:
+            if "WHERE applicant_faculty_id = %s" in normalized_sql:
+                applicant_id = params[0]
+                leave_dt = params[1]
+                periods = set(params[2:])
+                matched = [
+                    dict(r)
+                    for r in self.conn.rows
+                    if r["applicant_faculty_id"] == applicant_id
+                    and r["leave_date"] == leave_dt
+                    and r["period"] in periods
+                ]
+                matched.sort(key=lambda r: (r["period"], r["substitute_faculty_id"]))
+                self._results = matched
+            elif "WHERE leave_date = %s" in normalized_sql:
+                leave_dt = params[0]
+                matched = [dict(r) for r in self.conn.rows if r["leave_date"] == leave_dt]
+                matched.sort(key=lambda r: (r["period"], r["substitute_faculty_id"]))
+                self._results = matched
+            else:
+                matched = [dict(r) for r in self.conn.rows]
+                matched.sort(
+                    key=lambda r: (r["leave_date"], -r["period"], r["substitute_faculty_id"]),
+                    reverse=True,
                 )
-                logger.warning("Leave form grid validation mismatch: %s", msg)
-                errors.append(msg)
+                self._results = matched[:100]
+            return
 
-        for p in derived_periods:
-            derived_counter[(p, row_staff)] += 1
+        raise AssertionError(f"Unexpected SQL in FakeCursor: {normalized_sql}")
 
-    if grid_parse_ok and expanded_raw and derived_counter != expanded_counter:
-        missing_in_expanded = derived_counter - expanded_counter
-        extra_in_expanded = expanded_counter - derived_counter
-        parts = []
-        if missing_in_expanded:
-            missing_desc = ", ".join(
-                f"(Period {p}, '{staff}') x{cnt}"
-                for (p, staff), cnt in sorted(missing_in_expanded.items())
-            )
-            parts.append(
-                f"present in Table Grid Rows but missing in Expanded Period Adjustments: {missing_desc}"
-            )
-        if extra_in_expanded:
-            extra_desc = ", ".join(
-                f"(Period {p}, '{staff}') x{cnt}"
-                for (p, staff), cnt in sorted(extra_in_expanded.items())
-            )
-            parts.append(
-                f"present in Expanded Period Adjustments but not derivable from Table Grid Rows: {extra_desc}"
-            )
-        mismatch_msg = (
-            "Validation mismatch between Table Grid Rows and Expanded Period Adjustments: "
-            + "; ".join(parts)
-        )
-        logger.warning("%s", mismatch_msg)
-        errors.append(mismatch_msg)
+    def fetchall(self):
+        return list(self._results)
 
-    if errors:
-        logger.warning(
-            "Leave form validation failed (%d error(s)): %s",
-            len(errors),
-            " | ".join(errors),
-        )
-        raise LeaveAdjustmentValidationError("; ".join(errors), errors=errors)
 
-    return {
-        "applicant_faculty_id": applicant_id,
-        "applicant_name": applicant_name,
-        "leave_date": resolved_date,
-        "adjustments": normalized_adjustments,
+class FakeDBConnection:
+    """In-memory connection tracking rows, commits, rollbacks, and close calls."""
+
+    def __init__(self):
+        self.rows: list[dict] = []
+        self.next_id = 0
+        self.commits = 0
+        self.rollbacks = 0
+        self.closed = False
+        self.schema_initialized = False
+
+    def cursor(self):
+        return FakeCursor(self)
+
+    def commit(self):
+        self.commits += 1
+
+    def rollback(self):
+        self.rollbacks += 1
+
+    def close(self):
+        self.closed = True
+
+
+def _sample_extraction_payload(leave_date_value=None) -> dict:
+    payload = {
+        "Faculty 1 (Applicant)": {
+            "Employee ID": "245",
+            "Name of the Staff Member": "Dr. K. Anitha",
+        },
+        "Table Grid Rows": [
+            {"raw_period": "1, 2", "periods": [1, 2], "Name of the Staff Member": "361 - RVS Lalitha"},
+            {"raw_period": "7", "periods": [7], "Name of the Staff Member": "310 - U.P. Kumar"},
+            {"raw_period": "7", "periods": [7], "Name of the Staff Member": "412 - Mounica"},
+        ],
+        "Expanded Period Adjustments": [
+            {"Period": 1, "Name of the Staff Member": "361 - RVS Lalitha"},
+            {"Period": 2, "Name of the Staff Member": "361 - RVS Lalitha"},
+            {"Period": 7, "Name of the Staff Member": "310 - U.P. Kumar"},
+            {"Period": 7, "Name of the Staff Member": "412 - Mounica"},
+        ],
     }
+    if leave_date_value is not None:
+        payload["Leave Date"] = leave_date_value
+    return payload
 
 
-def save_leave_adjustments(
-    normalized: dict,
-    db_conn,
-    source_filename: str = "",
-) -> list[dict]:
+def _compute_faculty_busy_slots(
+    base_timetable: list[dict],
+    db_conn: FakeDBConnection,
+    query_date: date,
+) -> set[tuple[str, int]]:
     """
-    Persist validated temporary class adjustments idempotently.
-
-    - Replaces prior adjustments for the same (applicant_faculty_id, leave_date, period)
-      so re-importing the same form never creates duplicate rows.
-    - Preserves multiple different substitutes assigned to the same period
-      (e.g., Period 7 assigned to both U.P. Kumar and Mounica).
-    - Does not alter the permanent `timetable` table.
+    Overlay temporary leave adjustments for `query_date` onto a permanent timetable
+    without mutating `base_timetable`.
     """
-    applicant_id = normalized["applicant_faculty_id"]
-    applicant_name = normalized["applicant_name"]
-    leave_date = normalized["leave_date"]
-    adjustments = normalized["adjustments"]
-
-    affected_periods = sorted({item["period"] for item in adjustments})
-
-    try:
-        with db_conn.cursor() as cursor:
-            if affected_periods:
-                placeholders = ", ".join(["%s"] * len(affected_periods))
-                cursor.execute(
-                    f"""
-                    DELETE FROM leave_class_adjustments
-                    WHERE applicant_faculty_id = %s
-                      AND leave_date = %s
-                      AND period IN ({placeholders});
-                    """,
-                    (applicant_id, leave_date, *affected_periods),
-                )
-
-            for item in adjustments:
-                cursor.execute(
-                    """
-                    INSERT INTO leave_class_adjustments (
-                        applicant_faculty_id,
-                        applicant_name,
-                        leave_date,
-                        period,
-                        substitute_faculty_id,
-                        substitute_name,
-                        source_filename
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (applicant_faculty_id, leave_date, period, substitute_faculty_id)
-                    DO UPDATE SET
-                        applicant_name = EXCLUDED.applicant_name,
-                        substitute_name = EXCLUDED.substitute_name,
-                        source_filename = EXCLUDED.source_filename,
-                        updated_at = CURRENT_TIMESTAMP;
-                    """,
-                    (
-                        applicant_id,
-                        applicant_name,
-                        leave_date,
-                        item["period"],
-                        item["substitute_faculty_id"],
-                        item["substitute_name"],
-                        source_filename or "",
-                    ),
-                )
-
-            placeholders = ", ".join(["%s"] * len(affected_periods))
-            cursor.execute(
-                f"""
-                SELECT
-                    id,
-                    applicant_faculty_id,
-                    applicant_name,
-                    leave_date,
-                    period,
-                    substitute_faculty_id,
-                    substitute_name,
-                    source_filename
-                FROM leave_class_adjustments
-                WHERE applicant_faculty_id = %s
-                  AND leave_date = %s
-                  AND period IN ({placeholders})
-                ORDER BY period ASC, substitute_faculty_id ASC;
-                """,
-                (applicant_id, leave_date, *affected_periods),
-            )
-            saved_rows = [dict(r) for r in cursor.fetchall()]
-
-        db_conn.commit()
-        return saved_rows
-    except Exception:
-        db_conn.rollback()
-        raise
-
-
-def process_leave_form_upload(
-    file_path: str,
-    db_conn,
-    leave_date: Any = None,
-    extractor: Optional[Callable[[str], dict]] = None,
-    source_filename: Optional[str] = None,
-) -> dict:
-    """
-    End-to-end pipeline: validate file extension -> run extract_leave_form ->
-    validate & cross-check grid vs expanded rows -> persist idempotently.
-    """
-    path = Path(file_path)
-    display_name = source_filename or path.name
-    validate_upload_filename(display_name)
-
-    if extractor is None:
-        from extract_leave_form import parse_leave_form
-        extractor = parse_leave_form
-
-    raw_output = extractor(str(path))
-    normalized = validate_and_normalize_extraction(raw_output, leave_date=leave_date)
-    saved = save_leave_adjustments(normalized, db_conn, source_filename=display_name)
-
-    return {
-        "applicant_faculty_id": normalized["applicant_faculty_id"],
-        "applicant_name": normalized["applicant_name"],
-        "leave_date": normalized["leave_date"].isoformat(),
-        "saved_count": len(saved),
-        "adjustments": saved,
+    busy = {
+        (row["faculty_id"], row["period"])
+        for row in base_timetable
+        if row["day_name"] == query_date.strftime("%A")
     }
+    for adj in list_leave_adjustments(db_conn, leave_date=query_date):
+        busy.add((adj["applicant_faculty_id"], adj["period"]))
+        busy.add((adj["substitute_faculty_id"], adj["period"]))
+    return busy
 
 
-def list_leave_adjustments(db_conn, leave_date: Any = None) -> list[dict]:
-    """Return stored temporary leave adjustments, optionally filtered by date."""
-    with db_conn.cursor() as cursor:
-        if leave_date is not None and str(leave_date).strip():
-            eff_date = parse_leave_date(leave_date)
-            cursor.execute(
-                """
-                SELECT
-                    id,
-                    applicant_faculty_id,
-                    applicant_name,
-                    leave_date,
-                    period,
-                    substitute_faculty_id,
-                    substitute_name,
-                    source_filename
-                FROM leave_class_adjustments
-                WHERE leave_date = %s
-                ORDER BY leave_date DESC, period ASC, substitute_faculty_id ASC;
-                """,
-                (eff_date,),
+class LeaveAdjustmentFeatureTests(unittest.TestCase):
+    def setUp(self):
+        self.db = FakeDBConnection()
+        ensure_leave_adjustments_schema(self.db)
+
+    def test_parse_comma_separated_periods(self):
+        self.assertEqual(parse_period_expression("1, 2"), [1, 2])
+        self.assertEqual(parse_period_expression("6,7"), [6, 7])
+        self.assertEqual(parse_period_expression("1-3, 3, 5"), [1, 2, 3, 5])
+        with self.assertRaises(LeaveAdjustmentValidationError):
+            parse_period_expression("5-2")
+        with self.assertRaises(LeaveAdjustmentValidationError):
+            parse_period_expression("1, ?")
+
+    def test_parse_staff_member_extracts_clean_id_and_name(self):
+        emp_id, name = parse_staff_member("361 - RVS   Lalitha")
+        self.assertEqual(emp_id, "361")
+        self.assertEqual(name, "RVS Lalitha")
+
+        with self.assertRaises(LeaveAdjustmentValidationError):
+            parse_staff_member("RVS Lalitha")
+        with self.assertRaises(LeaveAdjustmentValidationError):
+            parse_staff_member("361 - ???")
+
+    def test_period_7_double_substitute_stores_both_records(self):
+        normalized = validate_and_normalize_extraction(
+            _sample_extraction_payload(), leave_date="2026-12-28"
+        )
+        saved = save_leave_adjustments(normalized, self.db, source_filename="leave_form.pdf")
+
+        period_7_rows = [row for row in saved if row["period"] == 7]
+        self.assertEqual(len(period_7_rows), 2)
+        self.assertEqual(
+            {row["substitute_faculty_id"] for row in period_7_rows},
+            {"310", "412"},
+        )
+        self.assertEqual(
+            {row["substitute_name"] for row in period_7_rows},
+            {"U.P. Kumar", "Mounica"},
+        )
+
+    def test_idempotent_reimport_does_not_duplicate_and_replaces_changes(self):
+        first = validate_and_normalize_extraction(
+            _sample_extraction_payload(), leave_date="2026-12-28"
+        )
+        save_leave_adjustments(first, self.db, source_filename="form_v1.pdf")
+        save_leave_adjustments(first, self.db, source_filename="form_v1.pdf")
+        self.assertEqual(len(self.db.rows), 4)
+
+        updated_payload = {
+            "Faculty 1 (Applicant)": {
+                "Employee ID": "245",
+                "Name of the Staff Member": "Dr. K. Anitha",
+            },
+            "Table Grid Rows": [
+                {"raw_period": "1, 2", "periods": [1, 2], "Name of the Staff Member": "509 - S. Ravi"},
+            ],
+            "Expanded Period Adjustments": [
+                {"Period": 1, "Name of the Staff Member": "509 - S. Ravi"},
+                {"Period": 2, "Name of the Staff Member": "509 - S. Ravi"},
+            ],
+        }
+        second = validate_and_normalize_extraction(updated_payload, leave_date="2026-12-28")
+        save_leave_adjustments(second, self.db, source_filename="form_v2.pdf")
+
+        self.assertEqual(len(self.db.rows), 4)
+        p1_subs = {r["substitute_faculty_id"] for r in self.db.rows if r["period"] == 1}
+        self.assertEqual(p1_subs, {"509"})
+
+    def test_grid_vs_expanded_mismatch_is_logged_and_surfaced(self):
+        mismatched = {
+            "Faculty 1 (Applicant)": {
+                "Employee ID": "245",
+                "Name of the Staff Member": "Dr. K. Anitha",
+            },
+            "Table Grid Rows": [
+                {"raw_period": "1, 2", "periods": [1, 2], "Name of the Staff Member": "361 - RVS Lalitha"},
+            ],
+            "Expanded Period Adjustments": [
+                {"Period": 1, "Name of the Staff Member": "361 - RVS Lalitha"},
+            ],
+        }
+        with self.assertLogs("services.leave_adjustment_service", level="WARNING") as captured:
+            with self.assertRaises(LeaveAdjustmentValidationError) as ctx:
+                validate_and_normalize_extraction(mismatched, leave_date="2026-12-28")
+
+        self.assertIn("Validation mismatch between Table Grid Rows", str(ctx.exception))
+        self.assertTrue(any("mismatch" in msg.lower() for msg in captured.output))
+
+    def test_uncertain_extraction_and_missing_date_return_explicit_errors(self):
+        with self.assertLogs("services.leave_adjustment_service", level="WARNING"):
+            with self.assertRaises(LeaveAdjustmentValidationError) as missing_date_err:
+                validate_and_normalize_extraction(_sample_extraction_payload(), leave_date=None)
+        self.assertIn("Leave date is missing", str(missing_date_err.exception))
+
+        bad_staff_payload = {
+            "Faculty 1 (Applicant)": {
+                "Employee ID": "245",
+                "Name of the Staff Member": "Dr. K. Anitha",
+            },
+            "Table Grid Rows": [
+                {"raw_period": "1", "periods": [1], "Name of the Staff Member": "RVS Lalitha"},
+            ],
+            "Expanded Period Adjustments": [
+                {"Period": 1, "Name of the Staff Member": "RVS Lalitha"},
+            ],
+        }
+        with self.assertLogs("services.leave_adjustment_service", level="WARNING"):
+            with self.assertRaises(LeaveAdjustmentValidationError) as bad_staff_err:
+                validate_and_normalize_extraction(bad_staff_payload, leave_date="2026-12-28")
+        self.assertIn("Unparseable substitute staff member", str(bad_staff_err.exception))
+
+        low_conf_payload = _sample_extraction_payload(leave_date_value="2026-12-28")
+        low_conf_payload["confidence"] = "low"
+        low_conf_payload["uncertain_fields"] = ["employee_id"]
+        with self.assertLogs("services.leave_adjustment_service", level="WARNING"):
+            with self.assertRaises(LeaveAdjustmentValidationError) as low_conf_err:
+                validate_and_normalize_extraction(low_conf_payload)
+        self.assertEqual(len(low_conf_err.exception.errors), 2)
+
+    def test_extracted_leave_date_is_used_when_present_on_form(self):
+        payload = _sample_extraction_payload(leave_date_value="29/12/2026")
+        normalized = validate_and_normalize_extraction(payload, leave_date=None)
+        self.assertEqual(normalized["leave_date"], date(2026, 12, 29))
+
+    def test_upload_pipeline_accepts_all_four_formats_and_rejects_others(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for idx, ext in enumerate([".png", ".jpg", ".jpeg", ".pdf"], start=1):
+                fpath = os.path.join(tmpdir, f"leave_{idx}{ext}")
+                Path(fpath).write_bytes(b"dummy-content")
+                res = process_leave_form_upload(
+                    fpath,
+                    self.db,
+                    leave_date="2026-12-28",
+                    extractor=lambda _p: _sample_extraction_payload(),
+                )
+                self.assertEqual(res["saved_count"], 4)
+
+            bad_file = os.path.join(tmpdir, "leave_notes.docx")
+            Path(bad_file).write_bytes(b"invalid")
+            with self.assertRaises(LeaveAdjustmentValidationError):
+                process_leave_form_upload(
+                    bad_file,
+                    self.db,
+                    leave_date="2026-12-28",
+                    extractor=lambda _p: _sample_extraction_payload(),
+                )
+
+    def test_availability_marks_substitutes_and_applicant_busy_only_on_leave_date(self):
+        permanent_timetable = [
+            {"day_name": "Monday", "faculty_id": "245", "period": 1},
+            {"day_name": "Monday", "faculty_id": "245", "period": 2},
+            {"day_name": "Monday", "faculty_id": "245", "period": 7},
+        ]
+        normalized = validate_and_normalize_extraction(
+            _sample_extraction_payload(), leave_date="2026-12-28"
+        )
+        save_leave_adjustments(normalized, self.db, source_filename="leave.pdf")
+
+        leave_monday = date(2026, 12, 28)
+        next_monday = date(2027, 1, 4)
+
+        busy_on_leave = _compute_faculty_busy_slots(permanent_timetable, self.db, leave_monday)
+        self.assertIn(("361", 1), busy_on_leave)
+        self.assertIn(("310", 7), busy_on_leave)
+        self.assertIn(("412", 7), busy_on_leave)
+        self.assertIn(("245", 1), busy_on_leave)
+
+        busy_next_week = _compute_faculty_busy_slots(permanent_timetable, self.db, next_monday)
+        self.assertNotIn(("361", 1), busy_next_week)
+        self.assertNotIn(("310", 7), busy_next_week)
+        self.assertNotIn(("412", 7), busy_next_week)
+        self.assertEqual(len(permanent_timetable), 3)
+
+    @unittest.skipIf(Flask is None, "Flask is not installed in this environment")
+    def test_flask_upload_route_and_search_response_shape(self):
+        import leave_adjustments as route_mod
+
+        app = Flask(__name__)
+        app.secret_key = "test-secret"
+        app.register_blueprint(route_mod.leave_adjustments_bp)
+
+        fake_extractor_module = SimpleNamespace(
+            parse_leave_form=lambda _path: _sample_extraction_payload()
+        )
+
+        with patch.object(route_mod, "get_db_connection", return_value=self.db, create=True), patch.object(
+            route_mod, "get_db", return_value=self.db, create=True
+        ), patch.dict(sys.modules, {"extract_leave_form": fake_extractor_module}):
+            client = app.test_client()
+            with client.session_transaction() as sess:
+                sess["logged_in"] = True
+                sess["authenticated"] = True
+                sess["admin"] = True
+                sess["admin_logged_in"] = True
+                sess["is_admin"] = True
+                sess["user"] = "admin"
+                sess["username"] = "admin"
+                sess["role"] = "admin"
+                sess["user_id"] = 1
+
+            resp = client.post(
+                "/leave-adjustments/upload",
+                data={
+                    "leave_date": "2026-12-28",
+                    "leave_form": (io.BytesIO(b"%PDF-1.4 sample"), "leave_form.pdf"),
+                },
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json"},
             )
-        else:
-            cursor.execute(
-                """
-                SELECT
-                    id,
-                    applicant_faculty_id,
-                    applicant_name,
-                    leave_date,
-                    period,
-                    substitute_faculty_id,
-                    substitute_name,
-                    source_filename
-                FROM leave_class_adjustments
-                ORDER BY leave_date DESC, period ASC, substitute_faculty_id ASC
-                LIMIT 100;
-                """
-            )
-        return [dict(r) for r in cursor.fetchall()]
+            if resp.status_code == 400:
+                resp = client.post(
+                    "/leave-adjustments/upload",
+                    data={
+                        "leave_date": "2026-12-28",
+                        "file": (io.BytesIO(b"%PDF-1.4 sample"), "leave_form.pdf"),
+                    },
+                    content_type="multipart/form-data",
+                    headers={"Accept": "application/json"},
+                )
+
+            self.assertIn(resp.status_code, (200, 201), resp.get_data(as_text=True))
+            body = resp.get_json()
+            self.assertIsInstance(body, dict)
+            self.assertEqual(body.get("saved_count"), 4)
+
+
+if __name__ == "__main__":
+    unittest.main()
