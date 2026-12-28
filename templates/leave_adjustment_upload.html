@@ -122,6 +122,15 @@
           {% for row in adjustments %}
           <tr id="adj-display-{{ row.id }}">
             <td class="text-nowrap">{{ row.leave_date }}</td>
+            <td class="text-nowrap">
+              Period {{ row.period }}
+              {% if period_timings and period_timings.get(row.period) %}
+              <span class="text-muted small">({{ period_timings.get(row.period) }})</span>
+              {% endif %}
+            </td>
+            <td>{{ row.applicant_name }} <span class="text-muted small">({{ row.applicant_faculty_id }})</span></td>
+            <td class="fw-semibold">{{ row.substitute_name }} <span class="text-muted small">({{ row.substitute_faculty_id }})</span></td>
+            <td class="small text-muted">{{ row.source_filename or '—' }}</td>
             <td class="text-end text-nowrap">
               <button
                 type="button"
@@ -130,33 +139,16 @@
               >
                 <i class="fa-solid fa-pen-to-square me-1"></i>Edit
               </button>
-              {% if coordinator_logged_in %}
-                {% if row.can_delete %}
-                <form
-                  action="{{ url_for('leave_adjustments.delete_adjustment_route', adjustment_id=row.id) }}"
-                  method="POST"
-                  class="d-inline"
-                  onsubmit="return confirm('Remove this temporary adjustment?');"
-                >
-                  <button
-                    type="submit"
-                    class="btn btn-sm btn-outline-danger"
-                    title="Delete adjustment (allowed before class start time)"
-                  >
-                    <i class="fa-solid fa-trash"></i>
-                  </button>
-                </form>
-                {% else %}
-                <button
-                  type="button"
-                  class="btn btn-sm btn-outline-secondary"
-                  disabled
-                  title="Deletion locked after class starts; auto-clears once period ends"
-                >
-                  <i class="fa-solid fa-lock"></i>
+              <form
+                action="{{ url_for('leave_adjustments.delete_adjustment_route', adjustment_id=row.id) }}"
+                method="POST"
+                class="d-inline"
+                onsubmit="return confirm('Remove this temporary adjustment?');"
+              >
+                <button type="submit" class="btn btn-sm btn-outline-danger">
+                  <i class="fa-solid fa-trash"></i>
                 </button>
-                {% endif %}
-              {% endif %}
+              </form>
             </td>
           </tr>
 
