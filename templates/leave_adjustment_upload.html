@@ -1,17 +1,19 @@
 {% extends 'base.html' %}
-{% block title %}Upload Leave Form – CSE Timetable{% endblock %}
+{% block title %}Class Adjustments – CSE Timetable{% endblock %}
 {% block content %}
 <div class="animate-fade-up">
   <div class="mb-3">
     <h2 class="fw-bold lumina-heading mb-1">Leave Form Class Adjustments</h2>
     <p class="text-muted mb-0">
-      Upload a leave application form (.png, .jpg, .jpeg, or .pdf) to record temporary,
-      date-scoped class adjustments without modifying base timetables.
+      Upload a leave form or manually add/edit date-scoped class adjustments.
+      Adjustments automatically expire right after each period's end time so substitute faculty revert to free in Availability Search.
     </p>
   </div>
 
+  <!-- 1. Upload Leave Form Card -->
   <div class="card p-3 p-md-4 mb-4">
-    <form method="POST" enctype="multipart/form-data" class="row g-3 align-items-end">
+    <h4 class="h6 fw-bold lumina-heading mb-3">Option 1: Auto-Extract from Leave Form</h4>
+    <form action="{{ url_for('leave_adjustments.upload_leave_form') }}" method="POST" enctype="multipart/form-data" class="row g-3 align-items-end">
       <div class="col-12 col-md-5">
         <label class="form-label fw-semibold small text-muted mb-1">
           Leave Form File (.png, .jpg, .jpeg, .pdf)
@@ -45,8 +47,64 @@
     </form>
   </div>
 
+  <!-- 2. Manual Add / Override Adjustment Card -->
+  <div class="card p-3 p-md-4 mb-4">
+    <h4 class="h6 fw-bold lumina-heading mb-3">Option 2: Add or Correct Adjustment Manually</h4>
+    <form action="{{ url_for('leave_adjustments.add_manual_adjustment') }}" method="POST" class="row g-3 align-items-end">
+      <div class="col-12 col-md-2">
+        <label class="form-label fw-semibold small text-muted mb-1">Leave Date</label>
+        <input type="date" name="leave_date" class="form-control" value="{{ filter_date }}" required />
+      </div>
+
+      <div class="col-12 col-md-3">
+        <label class="form-label fw-semibold small text-muted mb-1">Period</label>
+        <select name="period" class="form-select" required>
+          <option value="" disabled selected>Select Period</option>
+          {% for p in range(1, 9) %}
+          <option value="{{ p }}">
+            Period {{ p }}{% if period_timings and period_timings.get(p) %} ({{ period_timings.get(p) }}){% endif %}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="col-12 col-md-3">
+        <label class="form-label fw-semibold small text-muted mb-1">Applicant (On Leave)</label>
+        <select name="applicant_faculty_id" class="form-select" required>
+          <option value="" disabled selected>Select Faculty on Leave</option>
+          {% for fac in faculty_list %}
+          <option value="{{ fac.id }}">{{ fac.name }} ({{ fac.id }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="col-12 col-md-2">
+        <label class="form-label fw-semibold small text-muted mb-1">Substitute Faculty</label>
+        <select name="substitute_faculty_id" class="form-select" required>
+          <option value="" disabled selected>Select Substitute</option>
+          {% for fac in faculty_list %}
+          <option value="{{ fac.id }}">{{ fac.name }} ({{ fac.id }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="col-12 col-md-2 d-grid">
+        <button type="submit" class="btn btn-success">
+          <i class="fa-solid fa-check me-1"></i> Save Adjustment
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <!-- 3. Active Temporary Leave Adjustments Table with Inline Edit & Delete -->
   <div class="card p-3 p-md-4">
-    <h4 class="h5 fw-bold lumina-heading mb-3">Temporary Leave Adjustments</h4>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <h4 class="h5 fw-bold lumina-heading mb-0">Active Temporary Leave Adjustments</h4>
+      <span class="badge bg-secondary-subtle text-secondary-emphasis">
+        Auto-clears once each period's end time passes
+      </span>
+    </div>
+
     {% if adjustments and adjustments|length > 0 %}
     <div class="table-responsive">
       <table class="table table-striped align-middle mb-0">
@@ -57,29 +115,126 @@
             <th>Applicant (On Leave)</th>
             <th>Substitute Faculty</th>
             <th>Source File</th>
+            <th class="text-end text-nowrap">Actions</th>
           </tr>
         </thead>
         <tbody>
           {% for row in adjustments %}
-          <tr>
+          <tr id="adj-display-{{ row.id }}">
             <td class="text-nowrap">{{ row.leave_date }}</td>
             <td class="text-nowrap">
               Period {{ row.period }}
-              {% if period_timings.get(row.period) %}
+              {% if period_timings and period_timings.get(row.period) %}
               <span class="text-muted small">({{ period_timings.get(row.period) }})</span>
               {% endif %}
             </td>
             <td>{{ row.applicant_name }} <span class="text-muted small">({{ row.applicant_faculty_id }})</span></td>
             <td class="fw-semibold">{{ row.substitute_name }} <span class="text-muted small">({{ row.substitute_faculty_id }})</span></td>
             <td class="small text-muted">{{ row.source_filename or '—' }}</td>
+            <td class="text-end text-nowrap">
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-primary me-1"
+                onclick="toggleEditRow({{ row.id }}, true)"
+              >
+                <i class="fa-solid fa-pen-to-square me-1"></i>Edit
+              </button>
+              <form
+                action="{{ url_for('leave_adjustments.delete_adjustment_route', adjustment_id=row.id) }}"
+                method="POST"
+                class="d-inline"
+                onsubmit="return confirm('Remove this temporary adjustment?');"
+              >
+                <button type="submit" class="btn btn-sm btn-outline-danger">
+                  <i class="fa-solid fa-trash"></i>
+                </button>
+              </form>
+            </td>
+          </tr>
+
+          <!-- Inline Edit Row -->
+          <tr id="adj-edit-{{ row.id }}" class="d-none table-active">
+            <td colspan="6">
+              <form
+                action="{{ url_for('leave_adjustments.edit_adjustment_route', adjustment_id=row.id) }}"
+                method="POST"
+                class="row g-2 align-items-end py-1"
+              >
+                <div class="col-12 col-md-2">
+                  <label class="form-label small fw-semibold mb-1">Leave Date</label>
+                  <input
+                    type="date"
+                    name="leave_date"
+                    class="form-control form-control-sm"
+                    value="{{ row.leave_date }}"
+                    required
+                  />
+                </div>
+                <div class="col-12 col-md-3">
+                  <label class="form-label small fw-semibold mb-1">Period</label>
+                  <select name="period" class="form-select form-select-sm" required>
+                    {% for p in range(1, 9) %}
+                    <option value="{{ p }}" {% if p == row.period %}selected{% endif %}>
+                      Period {{ p }}{% if period_timings and period_timings.get(p) %} ({{ period_timings.get(p) }}){% endif %}
+                    </option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="col-12 col-md-3">
+                  <label class="form-label small fw-semibold mb-1">Applicant (On Leave)</label>
+                  <select name="applicant_faculty_id" class="form-select form-select-sm" required>
+                    {% for fac in faculty_list %}
+                    <option value="{{ fac.id }}" {% if fac.id == row.applicant_faculty_id|string %}selected{% endif %}>
+                      {{ fac.name }} ({{ fac.id }})
+                    </option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="col-12 col-md-2">
+                  <label class="form-label small fw-semibold mb-1">Substitute Faculty</label>
+                  <select name="substitute_faculty_id" class="form-select form-select-sm" required>
+                    {% for fac in faculty_list %}
+                    <option value="{{ fac.id }}" {% if fac.id == row.substitute_faculty_id|string %}selected{% endif %}>
+                      {{ fac.name }} ({{ fac.id }})
+                    </option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="col-12 col-md-2 d-flex gap-1">
+                  <button type="submit" class="btn btn-sm btn-primary flex-fill">Save</button>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-outline-secondary"
+                    onclick="toggleEditRow({{ row.id }}, false)"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
     {% else %}
-    <p class="text-muted small mb-0">No temporary leave adjustments recorded yet.</p>
+    <p class="text-muted small mb-0">No active temporary leave adjustments right now.</p>
     {% endif %}
   </div>
 </div>
+
+<script>
+function toggleEditRow(id, editing) {
+  const displayRow = document.getElementById('adj-display-' + id);
+  const editRow = document.getElementById('adj-edit-' + id);
+  if (!displayRow || !editRow) return;
+  if (editing) {
+    displayRow.classList.add('d-none');
+    editRow.classList.remove('d-none');
+  } else {
+    editRow.classList.add('d-none');
+    displayRow.classList.remove('d-none');
+  }
+}
+</script>
 {% endblock %}

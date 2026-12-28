@@ -1,16 +1,40 @@
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, time
 import logging
 from pathlib import Path
 import re
 from typing import Any, Callable, Optional
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
+
+IST = ZoneInfo("Asia/Kolkata")
 
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".pdf"}
 VALID_PERIODS = set(range(1, 9))
 
-# Patterns suggesting low-confidence / unreadable OCR output
+DEFAULT_PERIOD_TIMINGS: dict[int, str] = {
+    1: "09:30 - 10:20",
+    2: "10:20 - 11:10",
+    3: "11:20 - 12:10",
+    4: "12:10 - 01:00",
+    5: "01:10 - 02:00",
+    6: "02:00 - 02:50",
+    7: "03:00 - 03:50",
+    8: "03:50 - 04:40",
+}
+
+DEFAULT_PERIOD_END_TIMES: dict[int, time] = {
+    1: time(10, 20),
+    2: time(11, 10),
+    3: time(12, 10),
+    4: time(13, 0),
+    5: time(14, 0),
+    6: time(14, 50),
+    7: time(15, 50),
+    8: time(16, 40),
+}
+
 _UNCERTAIN_PATTERNS = (
     re.compile(r"\?"),
     re.compile(r"\b(unclear|illegible|unreadable|unknown|n/?a|unsure|blurry)\b", re.IGNORECASE),
@@ -19,6 +43,7 @@ _UNCERTAIN_PATTERNS = (
 
 _EMP_ID_RE = re.compile(r"^[A-Za-z0-9]+$")
 _STAFF_MEMBER_RE = re.compile(r"^\s*([A-Za-z0-9]+)\s*[-\u2013\u2014]\s*(.+?)\s*$")
+_TIME_RANGE_END_RE = re.compile(r"-\s*(\d{1,2}):(\d{2})")
 
 
 class LeaveAdjustmentValidationError(ValueError):
@@ -27,6 +52,110 @@ class LeaveAdjustmentValidationError(ValueError):
     def __init__(self, message: str, errors: Optional[list[str]] = None):
         super().__init__(message)
         self.errors = errors if errors is not None else [message]
+
+
+def now_ist() -> datetime:
+    """Return the current timezone-aware datetime in Asia/Kolkata (IST)."""
+    return datetime.now(IST)
+
+
+def get_period_end_time(
+    period: int,
+    period_timings: Optional[dict[int, str]] = None,
+) -> time:
+    """
+    Resolve the 24-hour end time for a period (1..8).
+    Parses strings like '02:00 - 02:50' (converting afternoon 1..7 PM hours to 13..19)
+    with fallback to DEFAULT_PERIOD_END_TIMES.
+    """
+    if period_timings and period in period_timings:
+        match = _TIME_RANGE_END_RE.search(str(period_timings[period]))
+        if match:
+            hour = int(match.group(1))
+            minute = int(match.group(2))
+            if 1 <= hour <= 7:
+                hour += 12
+            return time(hour, minute)
+    return DEFAULT_PERIOD_END_TIMES.get(int(period), time(17, 0))
+
+
+def is_adjustment_active(
+    leave_dt: date,
+    period: int,
+    reference_dt: Optional[datetime] = None,
+    period_timings: Optional[dict[int, str]] = None,
+) -> bool:
+    """
+    Return True while the temporary adjustment has not yet ended:
+    - Future date (leave_dt > today): True
+    - Past date (leave_dt < today): False
+    - Today (leave_dt == today): True until that period's end time in IST passes.
+    """
+    current = reference_dt or now_ist()
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=IST)
+    else:
+        current = current.astimezone(IST)
+
+    if isinstance(leave_dt, datetime):
+        leave_dt = leave_dt.date()
+
+    today = current.date()
+    if leave_dt > today:
+        return True
+    if leave_dt < today:
+        return False
+
+    end_t = get_period_end_time(int(period), period_timings=period_timings)
+    return current.time() < end_t
+
+
+def prune_expired_adjustments(
+    db_conn,
+    reference_dt: Optional[datetime] = None,
+    period_timings: Optional[dict[int, str]] = None,
+) -> int:
+    """
+    Remove expired adjustments whose leave_date < today or (leave_date == today and
+    current IST time >= period end time) so substitute faculty immediately revert
+    to their actual timetable once the adjusted period finishes.
+    """
+    current = reference_dt or now_ist()
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=IST)
+    else:
+        current = current.astimezone(IST)
+
+    today = current.date()
+    ended_periods_today = [
+        p
+        for p in sorted(VALID_PERIODS)
+        if current.time() >= get_period_end_time(p, period_timings=period_timings)
+    ]
+
+    deleted = 0
+    with db_conn.cursor() as cursor:
+        if ended_periods_today:
+            placeholders = ", ".join(["%s"] * len(ended_periods_today))
+            cursor.execute(
+                f"""
+                DELETE FROM leave_class_adjustments
+                WHERE leave_date < %s
+                   OR (leave_date = %s AND period IN ({placeholders}));
+                """,
+                (today, today, *ended_periods_today),
+            )
+        else:
+            cursor.execute(
+                """
+                DELETE FROM leave_class_adjustments
+                WHERE leave_date < %s;
+                """,
+                (today,),
+            )
+        deleted = getattr(cursor, "rowcount", 0) or 0
+    db_conn.commit()
+    return deleted
 
 
 def ensure_leave_adjustments_schema(db_conn) -> None:
@@ -63,6 +192,37 @@ def ensure_leave_adjustments_schema(db_conn) -> None:
             """
         )
     db_conn.commit()
+
+
+def list_faculty_choices(db_conn) -> list[dict]:
+    """Fetch faculty records from database for Applicant / Substitute dropdowns."""
+    with db_conn.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT id, name
+            FROM faculty
+            ORDER BY name ASC, id ASC;
+            """
+        )
+        return [
+            {"id": str(row["id"]).strip(), "name": str(row["name"]).strip()}
+            for row in cursor.fetchall()
+        ]
+
+
+def _resolve_faculty_name(db_conn, faculty_id: str) -> str:
+    clean_id = parse_employee_id(faculty_id, field_label="Faculty ID")
+    with db_conn.cursor() as cursor:
+        cursor.execute(
+            "SELECT id, name FROM faculty WHERE CAST(id AS TEXT) = %s LIMIT 1;",
+            (clean_id,),
+        )
+        row = cursor.fetchone()
+    if not row:
+        raise LeaveAdjustmentValidationError(
+            f"Selected faculty ID '{clean_id}' was not found in the database."
+        )
+    return " ".join(str(row["name"]).split())
 
 
 def validate_upload_filename(filename: str) -> str:
@@ -219,21 +379,11 @@ def validate_and_normalize_extraction(
     extraction_result: dict,
     leave_date: Any = None,
 ) -> dict:
-    """
-    Validate extractor output and produce clean persistence-ready records.
-
-    - Uses 'Expanded Period Adjustments' as the source of truth for persistence.
-    - Uses 'Table Grid Rows' strictly as a validation reference; any mismatch
-      between grid rows and expanded adjustments is logged and surfaced as an error.
-    - Preserves multiple distinct substitutes for the same period (e.g., Period 7).
-    - Rejects low-confidence OCR flags, missing leave date, or unparseable employee IDs.
-    """
     if not isinstance(extraction_result, dict):
         raise LeaveAdjustmentValidationError("Extraction output must be a JSON object.")
 
     errors: list[str] = []
 
-    # 1. Explicit OCR confidence / uncertainty flags from extractor
     confidence = str(extraction_result.get("confidence", "") or "").strip().lower()
     uncertain_fields = extraction_result.get("uncertain_fields") or []
     if confidence == "low":
@@ -245,7 +395,6 @@ def validate_and_normalize_extraction(
             + "."
         )
 
-    # 2. Applicant details
     applicant = extraction_result.get("Faculty 1 (Applicant)")
     applicant_id = ""
     applicant_name = ""
@@ -267,7 +416,6 @@ def validate_and_normalize_extraction(
         else:
             applicant_name = " ".join(raw_app_name.split())
 
-    # 3. Leave date (form value takes precedence if present; otherwise parameter is required)
     extracted_date = _extract_date_from_payload(extraction_result)
     resolved_date: Optional[date] = None
     try:
@@ -275,7 +423,6 @@ def validate_and_normalize_extraction(
     except LeaveAdjustmentValidationError as exc:
         errors.append(str(exc))
 
-    # 4. Validate Expanded Period Adjustments (source of truth)
     expanded_raw = extraction_result.get("Expanded Period Adjustments")
     grid_rows_raw = extraction_result.get("Table Grid Rows")
 
@@ -330,7 +477,6 @@ def validate_and_normalize_extraction(
                 }
             )
 
-    # 5. Cross-validate Expanded Period Adjustments against Table Grid Rows
     derived_counter: Counter = Counter()
     grid_parse_ok = True
 
@@ -418,15 +564,6 @@ def save_leave_adjustments(
     db_conn,
     source_filename: str = "",
 ) -> list[dict]:
-    """
-    Persist validated temporary class adjustments idempotently.
-
-    - Replaces prior adjustments for the same (applicant_faculty_id, leave_date, period)
-      so re-importing the same form never creates duplicate rows.
-    - Preserves multiple different substitutes assigned to the same period
-      (e.g., Period 7 assigned to both U.P. Kumar and Mounica).
-    - Does not alter the permanent `timetable` table.
-    """
     applicant_id = normalized["applicant_faculty_id"]
     applicant_name = normalized["applicant_name"]
     leave_date = normalized["leave_date"]
@@ -508,6 +645,184 @@ def save_leave_adjustments(
         raise
 
 
+def upsert_manual_adjustment(
+    db_conn,
+    leave_date: Any,
+    period: Any,
+    applicant_faculty_id: str,
+    substitute_faculty_id: str,
+    source_filename: str = "Manual Entry",
+) -> dict:
+    """Create or update a single temporary class adjustment from manual form input."""
+    eff_date = parse_leave_date(leave_date)
+    try:
+        period_num = int(period)
+    except (TypeError, ValueError):
+        raise LeaveAdjustmentValidationError(f"Invalid period '{period}'.")
+    if period_num not in VALID_PERIODS:
+        raise LeaveAdjustmentValidationError(f"Period '{period_num}' must be between 1 and 8.")
+
+    app_id = parse_employee_id(applicant_faculty_id, field_label="Applicant Faculty")
+    sub_id = parse_employee_id(substitute_faculty_id, field_label="Substitute Faculty")
+    if app_id == sub_id:
+        raise LeaveAdjustmentValidationError(
+            "Applicant (On Leave) and Substitute Faculty cannot be the same person."
+        )
+
+    app_name = _resolve_faculty_name(db_conn, app_id)
+    sub_name = _resolve_faculty_name(db_conn, sub_id)
+
+    try:
+        with db_conn.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO leave_class_adjustments (
+                    applicant_faculty_id,
+                    applicant_name,
+                    leave_date,
+                    period,
+                    substitute_faculty_id,
+                    substitute_name,
+                    source_filename
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (applicant_faculty_id, leave_date, period, substitute_faculty_id)
+                DO UPDATE SET
+                    applicant_name = EXCLUDED.applicant_name,
+                    substitute_name = EXCLUDED.substitute_name,
+                    source_filename = EXCLUDED.source_filename,
+                    updated_at = CURRENT_TIMESTAMP;
+                """,
+                (app_id, app_name, eff_date, period_num, sub_id, sub_name, source_filename),
+            )
+            cursor.execute(
+                """
+                SELECT
+                    id,
+                    applicant_faculty_id,
+                    applicant_name,
+                    leave_date,
+                    period,
+                    substitute_faculty_id,
+                    substitute_name,
+                    source_filename
+                FROM leave_class_adjustments
+                WHERE applicant_faculty_id = %s
+                  AND leave_date = %s
+                  AND period = %s
+                  AND substitute_faculty_id = %s
+                LIMIT 1;
+                """,
+                (app_id, eff_date, period_num, sub_id),
+            )
+            row = cursor.fetchone()
+        db_conn.commit()
+        return dict(row) if row else {}
+    except Exception:
+        db_conn.rollback()
+        raise
+
+
+def update_leave_adjustment(
+    db_conn,
+    adjustment_id: int,
+    leave_date: Any,
+    period: Any,
+    applicant_faculty_id: str,
+    substitute_faculty_id: str,
+) -> dict:
+    """Update an existing leave_class_adjustments row by primary key ID."""
+    eff_date = parse_leave_date(leave_date)
+    try:
+        period_num = int(period)
+    except (TypeError, ValueError):
+        raise LeaveAdjustmentValidationError(f"Invalid period '{period}'.")
+    if period_num not in VALID_PERIODS:
+        raise LeaveAdjustmentValidationError(f"Period '{period_num}' must be between 1 and 8.")
+
+    app_id = parse_employee_id(applicant_faculty_id, field_label="Applicant Faculty")
+    sub_id = parse_employee_id(substitute_faculty_id, field_label="Substitute Faculty")
+    if app_id == sub_id:
+        raise LeaveAdjustmentValidationError(
+            "Applicant (On Leave) and Substitute Faculty cannot be the same person."
+        )
+
+    app_name = _resolve_faculty_name(db_conn, app_id)
+    sub_name = _resolve_faculty_name(db_conn, sub_id)
+
+    try:
+        with db_conn.cursor() as cursor:
+            cursor.execute(
+                """
+                DELETE FROM leave_class_adjustments
+                WHERE id <> %s
+                  AND applicant_faculty_id = %s
+                  AND leave_date = %s
+                  AND period = %s
+                  AND substitute_faculty_id = %s;
+                """,
+                (adjustment_id, app_id, eff_date, period_num, sub_id),
+            )
+            cursor.execute(
+                """
+                UPDATE leave_class_adjustments
+                SET
+                    leave_date = %s,
+                    period = %s,
+                    applicant_faculty_id = %s,
+                    applicant_name = %s,
+                    substitute_faculty_id = %s,
+                    substitute_name = %s,
+                    source_filename = CASE
+                        WHEN COALESCE(source_filename, '') = '' THEN 'Edited Manually'
+                        WHEN source_filename LIKE '%%(edited)' THEN source_filename
+                        ELSE source_filename || ' (edited)'
+                    END,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s;
+                """,
+                (eff_date, period_num, app_id, app_name, sub_id, sub_name, adjustment_id),
+            )
+            cursor.execute(
+                """
+                SELECT
+                    id,
+                    applicant_faculty_id,
+                    applicant_name,
+                    leave_date,
+                    period,
+                    substitute_faculty_id,
+                    substitute_name,
+                    source_filename
+                FROM leave_class_adjustments
+                WHERE id = %s;
+                """,
+                (adjustment_id,),
+            )
+            row = cursor.fetchone()
+        db_conn.commit()
+        if not row:
+            raise LeaveAdjustmentValidationError(f"Adjustment #{adjustment_id} not found.")
+        return dict(row)
+    except Exception:
+        db_conn.rollback()
+        raise
+
+
+def delete_leave_adjustment(db_conn, adjustment_id: int) -> None:
+    """Delete an incorrect leave_class_adjustments record by primary key ID."""
+    try:
+        with db_conn.cursor() as cursor:
+            cursor.execute(
+                "DELETE FROM leave_class_adjustments WHERE id = %s;",
+                (adjustment_id,),
+            )
+        db_conn.commit()
+    except Exception:
+        db_conn.rollback()
+        raise
+
+
 def process_leave_form_upload(
     file_path: str,
     db_conn,
@@ -515,10 +830,6 @@ def process_leave_form_upload(
     extractor: Optional[Callable[[str], dict]] = None,
     source_filename: Optional[str] = None,
 ) -> dict:
-    """
-    End-to-end pipeline: validate file extension -> run extract_leave_form ->
-    validate & cross-check grid vs expanded rows -> persist idempotently.
-    """
     path = Path(file_path)
     display_name = source_filename or path.name
     validate_upload_filename(display_name)
@@ -540,8 +851,18 @@ def process_leave_form_upload(
     }
 
 
-def list_leave_adjustments(db_conn, leave_date: Any = None) -> list[dict]:
-    """Return stored temporary leave adjustments, optionally filtered by date."""
+def list_leave_adjustments(
+    db_conn,
+    leave_date: Any = None,
+    include_expired: bool = False,
+    reference_dt: Optional[datetime] = None,
+    period_timings: Optional[dict[int, str]] = None,
+) -> list[dict]:
+    """
+    List recorded leave adjustments. By default, filters out expired adjustments
+    whose class period end time has already passed in IST so completed slots
+    automatically disappear and revert to the actual timetable.
+    """
     with db_conn.cursor() as cursor:
         if leave_date is not None and str(leave_date).strip():
             eff_date = parse_leave_date(leave_date)
@@ -579,4 +900,19 @@ def list_leave_adjustments(db_conn, leave_date: Any = None) -> list[dict]:
                 LIMIT 100;
                 """
             )
-        return [dict(r) for r in cursor.fetchall()]
+        rows = [dict(r) for r in cursor.fetchall()]
+
+    timings_map = period_timings or DEFAULT_PERIOD_TIMINGS
+    enriched: list[dict] = []
+    for row in rows:
+        active = is_adjustment_active(
+            row["leave_date"],
+            row["period"],
+            reference_dt=reference_dt,
+            period_timings=timings_map,
+        )
+        row["is_active"] = active
+        row["period_timing"] = timings_map.get(int(row["period"]), "")
+        if include_expired or active:
+            enriched.append(row)
+    return enriched
