@@ -4,11 +4,11 @@
 
 <div class="card p-3 p-md-4 mb-4">
   <form method="POST" class="row g-3 align-items-end">
-    <div class="col-12 col-sm-6 col-md-4">
+    <div class="col-12 col-sm-6 col-md-3">
       <label class="form-label fw-semibold small text-muted mb-1">
         Day of Week
       </label>
-      <select name="day" class="form-select" required>
+      <select name="day" id="daySelect" class="form-select" required>
         <option value="Monday" {{ 'selected' if req_day == 'Monday' else '' }}>Monday</option>
         <option value="Tuesday" {{ 'selected' if req_day == 'Tuesday' else '' }}>Tuesday</option>
         <option value="Wednesday" {{ 'selected' if req_day == 'Wednesday' else '' }}>Wednesday</option>
@@ -18,7 +18,7 @@
       </select>
     </div>
 
-    <div class="col-12 col-sm-6 col-md-5">
+    <div class="col-12 col-sm-6 col-md-4">
       <label class="form-label fw-semibold small text-muted mb-1">
         Time Slot
       </label>
@@ -31,8 +31,21 @@
       </select>
     </div>
 
+    <div class="col-12 col-sm-6 col-md-3">
+      <label class="form-label fw-semibold small text-muted mb-1">
+        Leave Date <span class="fw-normal">(Optional)</span>
+      </label>
+      <input
+        type="date"
+        name="adjustment_date"
+        id="adjustmentDate"
+        value="{{ req_date or '' }}"
+        class="form-control"
+      />
+    </div>
+
     <div
-      class="{{ 'col-6' if request.method == 'POST' else 'col-12' }} col-md-3 d-grid"
+      class="{{ 'col-6' if request.method == 'POST' else 'col-12' }} col-md-2 d-grid"
     >
       <button type="submit" class="btn btn-success">
         <i class="fa-solid fa-magnifying-glass me-1"></i> Search
@@ -57,7 +70,7 @@
   {% set selected_timing = period_timings.get(req_period|int, 'Period ' ~ req_period) %}
   {% if results|length > 0 %}
   <h4 class="h5 fw-bold mt-2 mb-3">
-    Available Faculty for {{ req_day }} ({{ selected_timing }})
+    Available Faculty for {{ req_day }}{% if req_date %} ({{ req_date }}){% endif %} ({{ selected_timing }})
   </h4>
   <div class="table-responsive">
     <table class="table table-striped align-middle">
@@ -121,8 +134,36 @@
   </div>
   {% else %}
   <div class="alert alert-warning mt-3">
-    No one is free on {{ req_day }} ({{ selected_timing }}).
+    No one is free on {{ req_day }}{% if req_date %} ({{ req_date }}){% endif %} ({{ selected_timing }}).
   </div>
   {% endif %}
 {% endif %}
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const dateInput = document.getElementById("adjustmentDate");
+    const daySelect = document.getElementById("daySelect");
+    const dayNames = [
+      "Sunday",
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday",
+    ];
+
+    if (dateInput && daySelect) {
+      dateInput.addEventListener("change", function () {
+        if (!this.value) return;
+        const [y, m, d] = this.value.split("-").map(Number);
+        const dt = new Date(y, m - 1, d);
+        const dayName = dayNames[dt.getDay()];
+        if (dayName && dayName !== "Sunday") {
+          daySelect.value = dayName;
+        }
+      });
+    }
+  });
+</script>
 {% endblock %}

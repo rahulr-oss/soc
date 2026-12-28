@@ -18,8 +18,10 @@ from class_timetable import (
     import_class_workbook_from_path,
     is_email_sheet,
 )
+from leave_adjustments import leave_adjustments_bp
 from services.availability_engine import search_availability
 from services.excel_importer import process_excel
+from services.leave_adjustment_service import ensure_leave_adjustments_schema
 from services.room_engine import get_room_availability
 
 # Load .env.local first, then .env / Render environment variables
@@ -160,6 +162,7 @@ def init_db():
         """)
 
     db.commit()
+    ensure_leave_adjustments_schema(db)
 
 
 with app.app_context():
@@ -413,28 +416,34 @@ def import_excel():
 
 @app.route("/search", methods=["GET", "POST"])
 def search():
-
     results = []
     req_day = ""
     req_period = ""
+    req_date = ""
 
     if request.method == "POST":
-
         req_day = request.form.get("day", "")
         req_period = request.form.get("period", "")
+        req_date = (
+            request.form.get("adjustment_date")
+            or request.form.get("date")
+            or ""
+        ).strip()
 
         if req_day and req_period:
             results = search_availability(
                 req_day,
                 int(req_period),
-                get_db()
+                get_db(),
+                target_date=req_date or None,
             )
 
     return render_template(
         "search.html",
         results=results,
         req_day=req_day,
-        req_period=req_period
+        req_period=req_period,
+        req_date=req_date,
     )
 
 
@@ -715,6 +724,7 @@ def room_availability():
 # --------------------------------------------------
 
 app.register_blueprint(class_timetable_bp)
+app.register_blueprint(leave_adjustments_bp)
 
 
 # --------------------------------------------------
