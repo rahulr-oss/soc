@@ -19,10 +19,7 @@ from class_timetable import (
     is_email_sheet,
 )
 from leave_adjustments import leave_adjustments_bp
-from services.availability_engine import (
-    get_date_adjustments_summary,
-    search_availability,
-)
+from services.availability_engine import search_availability
 from services.excel_importer import process_excel
 from services.leave_adjustment_service import ensure_leave_adjustments_schema
 from services.room_engine import get_room_availability
@@ -420,7 +417,6 @@ def import_excel():
 @app.route("/search", methods=["GET", "POST"])
 def search():
     results = []
-    date_adjustments = []
     req_day = ""
     req_period = ""
     req_date = ""
@@ -434,30 +430,20 @@ def search():
             or ""
         ).strip()
 
-        db = get_db()
-
         if req_day and req_period:
             results = search_availability(
                 req_day,
                 int(req_period),
-                db,
+                get_db(),
                 target_date=req_date or None,
-            )
-
-        if req_date:
-            date_adjustments = get_date_adjustments_summary(
-                db,
-                target_date=req_date,
             )
 
     return render_template(
         "search.html",
         results=results,
-        date_adjustments=date_adjustments,
         req_day=req_day,
         req_period=req_period,
         req_date=req_date,
-        selected_date=req_date,
     )
 
 

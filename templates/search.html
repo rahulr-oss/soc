@@ -139,50 +139,6 @@
   {% endif %}
 {% endif %}
 
-{% if date_adjustments and date_adjustments|length > 0 %}
-<div class="card p-3 p-md-4 mt-4">
-  <h5 class="fw-bold lumina-heading mb-2">
-    Temporary Class Adjustments on {{ selected_date }}
-  </h5>
-  <p class="text-muted small mb-3">
-    Faculty listed below have temporary class adjustments on this date (affecting availability until each period's end time).
-  </p>
-  <div class="table-responsive">
-    <table class="table table-sm table-striped align-middle mb-0">
-      <thead>
-        <tr>
-          <th>Period</th>
-          <th>Applicant (On Leave)</th>
-          <th>Substitute Faculty</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for adj in date_adjustments %}
-        <tr>
-          <td class="text-nowrap">
-            Period {{ adj.period }}
-            {% if adj.period_timing %}
-            <span class="text-muted small">({{ adj.period_timing }})</span>
-            {% endif %}
-          </td>
-          <td>{{ adj.applicant_name }} <span class="text-muted small">({{ adj.applicant_faculty_id }})</span></td>
-          <td class="fw-semibold">{{ adj.substitute_name }} <span class="text-muted small">({{ adj.substitute_faculty_id }})</span></td>
-          <td>
-            {% if adj.is_active %}
-            <span class="badge bg-warning text-dark">{{ adj.status_label }}</span>
-            {% else %}
-            <span class="badge bg-secondary">{{ adj.status_label }}</span>
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-{% endif %}
-
 <script>
   document.addEventListener("DOMContentLoaded", function () {
     const dateInput = document.getElementById("adjustmentDate");
