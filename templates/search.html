@@ -4,7 +4,7 @@
 
 <div class="card p-3 p-md-4 mb-4">
   <form method="POST" class="row g-3 align-items-end">
-    <div class="col-12 col-sm-6 col-md-3">
+    <div class="col-12 col-sm-6 col-md-4">
       <label class="form-label fw-semibold small text-muted mb-1">
         Day of Week
       </label>
@@ -18,7 +18,7 @@
       </select>
     </div>
 
-    <div class="col-12 col-sm-6 col-md-4">
+    <div class="col-12 col-sm-6 col-md-5">
       <label class="form-label fw-semibold small text-muted mb-1">
         Time Slot
       </label>
@@ -31,21 +31,8 @@
       </select>
     </div>
 
-    <!-- Optional Date input -->
-    <div class="col-12 col-sm-6 col-md-3">
-      <label class="form-label fw-semibold small text-muted mb-1">
-        Date (Optional)
-      </label>
-      <input
-        type="date"
-        name="adjustment_date"
-        class="form-control"
-        value="{{ req_date }}"
-      />
-    </div>
-
     <div
-      class="{{ 'col-6' if request.method == 'POST' else 'col-12' }} col-md-2 d-grid"
+      class="{{ 'col-6' if request.method == 'POST' else 'col-12' }} col-md-3 d-grid"
     >
       <button type="submit" class="btn btn-success">
         <i class="fa-solid fa-magnifying-glass me-1"></i> Search
@@ -135,64 +122,6 @@
   {% else %}
   <div class="alert alert-warning mt-3">
     No one is free on {{ req_day }} ({{ selected_timing }}).
-  </div>
-  {% endif %}
-
-  <!-- Adjusted Notices (Temporary Class Adjustments) -->
-  {% if adjusted_notices and adjusted_notices|length > 0 %}
-  <div class="card p-3 p-md-4 mt-4 border-info-subtle">
-    <h5 class="fw-bold text-info mb-3">
-      <i class="fa-solid fa-calendar-check me-2"></i>
-      Unavailable Due to Temporary Class Adjustments
-    </h5>
-    <div class="table-responsive">
-      <table class="table table-hover align-middle mb-0">
-        <thead>
-          <tr>
-            <th>Faculty ID</th>
-            <th>Substitute Faculty</th>
-            <th>Date & Slot</th>
-            <th>Reason / Adjustment Details</th>
-            {% if coordinator_logged_in %}
-            <th class="text-end">Action</th>
-            {% endif %}
-          </tr>
-        </thead>
-        <tbody>
-          {% for item in adjusted_notices %}
-          {% set slot_p = (item.period or req_period)|int %}
-          <tr>
-            <td class="fw-bold text-nowrap">{{ item.faculty_id }}</td>
-            <td class="fw-semibold text-nowrap">{{ item.substitute_name or item.faculty_name }}</td>
-            <td class="text-nowrap">
-              <span class="badge bg-info text-dark">
-                Period {{ slot_p }}{% if period_timings.get(slot_p) %} ({{ period_timings.get(slot_p) }}){% endif %}
-              </span>
-              {% if item.adjustment_date %}
-              <div class="small text-muted mt-1">{{ item.adjustment_date }} ({{ item.day_of_week or req_day }})</div>
-              {% endif %}
-            </td>
-            <td>{{ item.details or item.message }}</td>
-            {% if coordinator_logged_in %}
-            <td class="text-end text-nowrap">
-              <form
-                method="POST"
-                action="{{ url_for('class_adjustment.delete_request', request_uuid=item.request_uuid) }}"
-                class="d-inline"
-                onsubmit="return confirm('Delete this temporary class adjustment?');"
-              >
-                <input type="hidden" name="next" value="{{ url_for('search') }}" />
-                <button type="submit" class="btn btn-sm btn-outline-danger">
-                  <i class="fa-solid fa-trash me-1"></i> Delete
-                </button>
-              </form>
-            </td>
-            {% endif %}
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
   </div>
   {% endif %}
 {% endif %}
