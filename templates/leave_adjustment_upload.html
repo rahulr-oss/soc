@@ -136,7 +136,9 @@
               <button
                 type="button"
                 class="btn btn-sm btn-outline-primary{% if is_admin and row.can_delete_by_admin %} me-1{% endif %}"
-                onclick="toggleEditRow({{ row.id }}, true)"
+                data-adj-id="{{ row.id }}"
+                data-editing="true"
+                onclick="toggleEditRowFromBtn(this)"
               >
                 <i class="fa-solid fa-pen-to-square me-1"></i>Edit
               </button>
@@ -190,9 +192,15 @@
                   <label class="form-label small fw-semibold mb-1">Period</label>
                   <select name="period" class="form-select form-select-sm" required>
                     {% for p in range(1, 9) %}
-                    <option value="{{ p }}" {% if p == row.period %}selected{% endif %}>
-                      Period {{ p }}{% if period_timings and period_timings.get(p) %} ({{ period_timings.get(p) }}){% endif %}
-                    </option>
+                      {% if p == row.period %}
+                      <option value="{{ p }}" selected>
+                        Period {{ p }}{% if period_timings and period_timings.get(p) %} ({{ period_timings.get(p) }}){% endif %}
+                      </option>
+                      {% else %}
+                      <option value="{{ p }}">
+                        Period {{ p }}{% if period_timings and period_timings.get(p) %} ({{ period_timings.get(p) }}){% endif %}
+                      </option>
+                      {% endif %}
                     {% endfor %}
                   </select>
                 </div>
@@ -200,9 +208,11 @@
                   <label class="form-label small fw-semibold mb-1">Applicant (On Leave)</label>
                   <select name="applicant_faculty_id" class="form-select form-select-sm" required>
                     {% for fac in faculty_list %}
-                    <option value="{{ fac.id }}" {% if fac.id == row.applicant_faculty_id|string %}selected{% endif %}>
-                      {{ fac.name }} ({{ fac.id }})
-                    </option>
+                      {% if fac.id == row.applicant_faculty_id|string %}
+                      <option value="{{ fac.id }}" selected>{{ fac.name }} ({{ fac.id }})</option>
+                      {% else %}
+                      <option value="{{ fac.id }}">{{ fac.name }} ({{ fac.id }})</option>
+                      {% endif %}
                     {% endfor %}
                   </select>
                 </div>
@@ -210,9 +220,11 @@
                   <label class="form-label small fw-semibold mb-1">Substitute Faculty</label>
                   <select name="substitute_faculty_id" class="form-select form-select-sm" required>
                     {% for fac in faculty_list %}
-                    <option value="{{ fac.id }}" {% if fac.id == row.substitute_faculty_id|string %}selected{% endif %}>
-                      {{ fac.name }} ({{ fac.id }})
-                    </option>
+                      {% if fac.id == row.substitute_faculty_id|string %}
+                      <option value="{{ fac.id }}" selected>{{ fac.name }} ({{ fac.id }})</option>
+                      {% else %}
+                      <option value="{{ fac.id }}">{{ fac.name }} ({{ fac.id }})</option>
+                      {% endif %}
                     {% endfor %}
                   </select>
                 </div>
@@ -221,7 +233,9 @@
                   <button
                     type="button"
                     class="btn btn-sm btn-outline-secondary"
-                    onclick="toggleEditRow({{ row.id }}, false)"
+                    data-adj-id="{{ row.id }}"
+                    data-editing="false"
+                    onclick="toggleEditRowFromBtn(this)"
                   >
                     Cancel
                   </button>
@@ -252,6 +266,12 @@ function toggleEditRow(id, editing) {
     editRow.classList.add('d-none');
     displayRow.classList.remove('d-none');
   }
+}
+
+function toggleEditRowFromBtn(btn) {
+  const id = btn.getAttribute('data-adj-id');
+  const editing = btn.getAttribute('data-editing') === 'true';
+  toggleEditRow(id, editing);
 }
 </script>
 {% endblock %}
